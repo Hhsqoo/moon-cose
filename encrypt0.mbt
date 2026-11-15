@@ -31,6 +31,7 @@ pub fn Encrypt0::encrypt(
   key : CoseKey,
   tagged~ : Bool = true,
 ) -> Encrypt0 raise CoseError {
+  reject_shared_header_labels(protected_header, unprotected)
   let prot = Protected::from_header(protected_header)
   let draft : Encrypt0 = {
     tagged,
@@ -53,17 +54,15 @@ pub fn Encrypt0::encrypt(
 pub fn Encrypt0::decode(bytes : Bytes) -> Encrypt0 raise CoseError {
   let (tagged, items) = decode_message(bytes, 16UL, 3, "COSE_Encrypt0")
   let raw = cbor_bstr_field(items[0], "protected header")
-  let ciphertext = match items[2] {
+  let protected_header = Protected::from_raw(raw)
+  let unprotected = Header::from_cbor(items[1])
+  reject_shared_header_labels(protected_header.header, unprotected)
+  let ciphertext = match cbor_unwrap(items[2]) {
     @cbor.Bytes(b) => Some(b)
     @cbor.Simple(22) => None
     _ => raise BadStructure("ciphertext must be a byte string or null")
   }
-  {
-    tagged,
-    protected_header: Protected::from_raw(raw),
-    unprotected: Header::from_cbor(items[1]),
-    ciphertext,
-  }
+  { tagged, protected_header, unprotected, ciphertext, }
 }
 
 ///|

@@ -47,20 +47,20 @@ fn kid_matches(key : CoseKey, recipient : Recipient) -> Bool {
 fn decode_recipients(
   value : @cbor.CborValue,
 ) -> Array[Recipient] raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Array(rows) => {
       if rows.length() == 0 {
         raise BadStructure("COSE message needs at least one recipient")
       }
       let out : Array[Recipient] = []
       for i = 0; i < rows.length(); i = i + 1 {
-        match rows[i] {
+        match cbor_unwrap(rows[i]) {
           @cbor.Array(row) => {
             if row.length() != 3 {
               raise BadStructure("COSE_recipient must have 3 items")
             }
             let raw = cbor_bstr_field(row[0], "recipient protected header")
-            let ciphertext = match row[2] {
+            let ciphertext = match cbor_unwrap(row[2]) {
               @cbor.Bytes(b) => if b.length() == 0 { None } else { Some(b) }
               @cbor.Simple(22) => None
               _ =>
@@ -68,11 +68,10 @@ fn decode_recipients(
                   "recipient ciphertext must be a bstr or null",
                 )
             }
-            out.push({
-              protected_header: Protected::from_raw(raw),
-              unprotected: Header::from_cbor(row[1]),
-              ciphertext,
-            })
+            let protected_header = Protected::from_raw(raw)
+            let unprotected = Header::from_cbor(row[1])
+            reject_shared_header_labels(protected_header.header, unprotected)
+            out.push({ protected_header, unprotected, ciphertext, })
           }
           _ => raise BadStructure("COSE_recipient must be an array")
         }

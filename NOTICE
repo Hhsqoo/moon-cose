@@ -9,7 +9,10 @@ COSE_Encrypt0. Cryptography and CBOR encoding are not taken from coset.
 
 This product depends on 2515050242/cbor 0.1.2
 (https://github.com/2515050242/moonbit-cbor-RFC-8949-CBOR-Concise-Binary-Object-Representation),
-licensed under the Apache License 2.0.
+licensed under the Apache License 2.0. Generated COSE messages use that
+library's deterministic encoder. Decoding uses the in-repo lenient decoder
+in cbor_lenient.mbt, because that library rejects non-shortest integers and
+lengths that RFC 8949 allows.
 
 This product depends on cc06b/mooncry 0.95.0
 (https://github.com/cc06b/mooncry), licensed under the Apache License 2.0.

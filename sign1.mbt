@@ -34,6 +34,7 @@ pub fn Sign1::sign(
   key : CoseKey,
   tagged~ : Bool = true,
 ) -> Sign1 raise CoseError {
+  reject_shared_header_labels(protected_header, unprotected)
   let msg : Sign1 = {
     tagged,
     protected_header: Protected::from_header(protected_header),
@@ -58,10 +59,13 @@ pub fn Sign1::sign(
 pub fn Sign1::decode(bytes : Bytes) -> Sign1 raise CoseError {
   let (tagged, items) = decode_message(bytes, 18UL, 4, "COSE_Sign1")
   let raw = cbor_bstr_field(items[0], "protected header")
+  let protected_header = Protected::from_raw(raw)
+  let unprotected = Header::from_cbor(items[1])
+  reject_shared_header_labels(protected_header.header, unprotected)
   {
     tagged,
-    protected_header: Protected::from_raw(raw),
-    unprotected: Header::from_cbor(items[1]),
+    protected_header,
+    unprotected,
     payload: cbor_payload_field(items[2]),
     signature: cbor_bstr_field(items[3], "signature"),
   }

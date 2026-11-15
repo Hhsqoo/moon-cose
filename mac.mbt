@@ -22,10 +22,13 @@ pub extend Mac with Eq::{not_equal}
 pub fn Mac::decode(bytes : Bytes) -> Mac raise CoseError {
   let (tagged, items) = decode_message(bytes, 97UL, 5, "COSE_Mac")
   let raw = cbor_bstr_field(items[0], "protected header")
+  let protected_header = Protected::from_raw(raw)
+  let unprotected = Header::from_cbor(items[1])
+  reject_shared_header_labels(protected_header.header, unprotected)
   {
     tagged,
-    protected_header: Protected::from_raw(raw),
-    unprotected: Header::from_cbor(items[1]),
+    protected_header,
+    unprotected,
     payload: cbor_payload_field(items[2]),
     tag: cbor_bstr_field(items[3], "tag"),
     recipients: decode_recipients(items[4]),

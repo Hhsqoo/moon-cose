@@ -141,7 +141,7 @@ fn cbor_small_int(
   value : @cbor.CborValue,
   what : String,
 ) -> Int32 raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Integer(n) => int_from_i64(n)
     @cbor.Unsigned(n) =>
       if n > 2147483647UL {
@@ -155,7 +155,7 @@ fn cbor_small_int(
 
 ///|
 fn key_ops_from_cbor(value : @cbor.CborValue) -> Array[Int32] raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Array(items) => {
       let out : Array[Int32] = []
       for i = 0; i < items.length(); i = i + 1 {
@@ -170,7 +170,7 @@ fn key_ops_from_cbor(value : @cbor.CborValue) -> Array[Int32] raise CoseError {
 ///|
 /// Read a COSE_Key map. `kty` selects OKP, EC2, or Symmetric.
 pub fn CoseKey::from_cbor(value : @cbor.CborValue) -> CoseKey raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Map(pairs) => parts_to_key(read_key_parts(pairs))
     _ => raise BadStructure("COSE_Key is not a map")
   }
@@ -205,7 +205,7 @@ fn read_key_parts(
       Label::Int(4) => key_ops = key_ops_from_cbor(item)
       Label::Int(5) => base_iv = Some(expect_bytes(item, "Base IV"))
       Label::Int(-1) =>
-        match item {
+        match cbor_unwrap(item) {
           @cbor.Bytes(b) => k = Some(b)
           _ => crv = Some(cbor_small_int(item, "crv"))
         }

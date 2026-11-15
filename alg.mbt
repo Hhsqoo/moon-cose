@@ -119,7 +119,7 @@ pub fn CoseAlg::to_cbor(self : CoseAlg) -> @cbor.CborValue {
 ///|
 /// Read an algorithm from a CBOR int or text string.
 pub fn CoseAlg::from_cbor(value : @cbor.CborValue) -> CoseAlg raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Integer(n) => CoseAlg::Int(int_from_i64(n)).normalize()
     @cbor.Unsigned(n) =>
       if n > 2147483647UL {
@@ -190,7 +190,7 @@ pub fn Label::to_cbor(self : Label) -> @cbor.CborValue {
 ///|
 /// Read a header label from a CBOR int or text string.
 pub fn Label::from_cbor(value : @cbor.CborValue) -> Label raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Integer(n) => Label::Int(int_from_i64(n))
     @cbor.Unsigned(n) =>
       if n > 2147483647UL {
@@ -238,7 +238,7 @@ fn ContentType::to_cbor(self : ContentType) -> @cbor.CborValue {
 fn ContentType::from_cbor(
   value : @cbor.CborValue,
 ) -> ContentType raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Integer(n) => ContentType::Int(int_from_i64(n))
     @cbor.Unsigned(n) =>
       if n > 2147483647UL {

@@ -37,13 +37,6 @@ fn bytes_concat(a : Bytes, b : Bytes) -> Bytes {
 }
 
 ///|
-fn decode_cbor(bytes : Bytes) -> @cbor.CborValue raise CoseError {
-  @cbor.decode(bytes) catch {
-    err => raise MalformedCbor(err.to_string())
-  }
-}
-
-///|
 fn int_from_i64(v : Int64) -> Int32 raise CoseError {
   if v > 2147483647L || v < -2147483648L {
     raise BadStructure("CBOR integer does not fit in Int")

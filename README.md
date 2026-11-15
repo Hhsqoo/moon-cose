@@ -1,8 +1,8 @@
 # moon-cose
 
-[English] COSE (RFC 9052 / RFC 9053) signing and encryption for MoonBit: Sign1, Sign, Mac0, Encrypt0, and COSE_Key, on deterministic CBOR.
+[English] COSE (RFC 9052 / RFC 9053) signing and encryption for MoonBit. Generated messages use RFC 8949 deterministic CBOR. Parsing accepts every well-formed CBOR encoding.
 
-MoonBit 上的 COSE 签名与加密库。除 `COSE_Sign1`、`COSE_Mac0`、`COSE_Encrypt0` 外，还实现多名签名者的 `COSE_Sign`，以及带 direct / AES Key Wrap recipient 的 `COSE_Mac` 和 `COSE_Encrypt`。密码学调用 [mooncry](https://github.com/cc06b/mooncry)，CBOR 调用 [2515050242/cbor](https://github.com/2515050242/moonbit-cbor-RFC-8949-CBOR-Concise-Binary-Object-Representation)。
+MoonBit 上的 COSE 签名与加密库。除 `COSE_Sign1`、`COSE_Mac0`、`COSE_Encrypt0` 外，还实现多名签名者的 `COSE_Sign`，以及带 direct / AES Key Wrap recipient 的 `COSE_Mac` 和 `COSE_Encrypt`。密码学调用 [mooncry](https://github.com/cc06b/mooncry)。生成消息时用 [2515050242/cbor](https://github.com/2515050242/moonbit-cbor-RFC-8949-CBOR-Concise-Binary-Object-Representation) 做 RFC 8949 §4.2.1 确定性编码；解析接受所有合法 CBOR 编码。生成用确定性编码，解析接受所有合法编码。
 
 ## 安装
 
@@ -29,9 +29,10 @@ moon run --target native cmd/main
 moon run --target native cmd/webauthn
 moon run --target native cmd/multi_sign
 moon run --target native cmd/encrypt_recipients
+moon run --target native cmd/noncanonical
 ```
 
-`cmd/webauthn` 把 ES256 和 EdDSA 公钥编成 COSE_Key，再验对应的 Sign1。`cmd/multi_sign` 用 EdDSA 和 ES256 两个签名者签同一段负载。`cmd/encrypt_recipients` 用两把 A128KW 密钥包装同一把内容密钥，并分别解密。
+`cmd/webauthn` 把 ES256 和 EdDSA 公钥编成 COSE_Key，再验对应的 Sign1。`cmd/multi_sign` 用 EdDSA 和 ES256 两个签名者签同一段负载。`cmd/encrypt_recipients` 用两把 A128KW 密钥包装同一把内容密钥，并分别解密。`cmd/noncanonical` 解析并验一条非规范编码的 COSE_Sign1 和一条不定长 protected 的 COSE_Mac0。
 
 库内签名一条文本：
 
@@ -73,7 +74,7 @@ decoded.verify(b"", key)
 | `AlgMismatch` | 头里的 alg 与密钥上的 alg，或 protected 与 unprotected 的 alg 不一致；密钥类型与算法不匹配 |
 | `VerificationFailed` | 签名或 MAC 校验失败 |
 | `DecryptionFailed` | GCM 标签校验失败 |
-| `MalformedCbor` | CBOR 解码失败，含非规范整数编码 |
+| `MalformedCbor` | CBOR 截断、保留的附加信息、非法 UTF-8、超深嵌套或超大长度 |
 
 ## 支持的算法与结构
 
@@ -92,7 +93,7 @@ ES256 签名是 RFC 9053 的 64 字节 `r || s`。本库签名使用 mooncry 的
 
 ## 测试
 
-`moon test --target native --deny-warn` 当前 28 项全部通过。其中一项遍历 123 条 cose-wg 向量。
+`moon test --target native --deny-warn` 当前 48 项全部通过。其中一项遍历 123 条 cose-wg 向量。
 
 | 目录 | 执行 | 验签/解密通过 | 失败向量被拒绝 | 不支持的算法被拒绝 | 与规范不一致的示例被拒绝 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -111,20 +112,54 @@ ES256 签名是 RFC 9053 的 64 字节 `r || s`。本库签名使用 mooncry 的
 | chacha-poly-examples | 2 | 2 | 0 | 0 | 0 |
 | 合计 | 123 | 63 | 28 | 26 | 6 |
 
-六条「与规范不一致」的示例是 `sign1-tests/sign-pass-01`、`sign-tests/sign-pass-01`、`mac0-tests/mac-pass-01`、`mac-tests/mac-pass-01`、`encrypted-tests/enc-pass-01`、`enveloped-tests/env-pass-01`。消息里的 protected 桶被改成了 `h'A0'`，但签名、MAC 或 GCM 是对零长度 protected bstr 计算的。按 RFC 9052，受保护头以原始字节进入结构，因此这些消息必须失败。测试断言库拒绝它们。
+六条「与规范不一致」的示例是 `sign1-tests/sign-pass-01`、`sign-tests/sign-pass-01`、`mac0-tests/mac-pass-01`、`mac-tests/mac-pass-01`、`encrypted-tests/enc-pass-01`、`enveloped-tests/env-pass-01`。重新检查后仍然拒绝，原因不是编码形式。这六条的 protected 桶是 `h'A0'`（空 map 的规范编码），而 ToBeSign、ToMac 或 Enc_structure 是对零长度 bstr `h''` 计算的。宽松解码能读出 `h'A0'`，但 RFC 9052 要求校验使用收到的原始字节，所以验签和解密失败。这是示例数据与规范冲突。测试断言库拒绝它们，官方向量统计不变。
 
 密码学自测（RFC 8032、RFC 4231、RFC 6979、NIST SP 800-38D）在 `crypto_vectors_test.mbt`。
 
 `aes-gcm-05` 的消息只携带 partial IV。官方 JSON 的密钥没有 Base IV；测试用未发送的完整 IV 反推 Base IV `89F52F65A1C5809300000000`，再按右对齐异或还原 nonce。
 
+## CBOR 编码兼容性与处理案例
+
+生成用确定性编码，解析接受所有合法编码。
+
+本库写出的 COSE 消息、header、COSE_Key 使用 RFC 8949 §4.2.1 确定性编码：整数和长度取最短形式，map 键按长度再按字节序排序，浮点取最短精度。这是推荐写法，不是互操作限制。解析 COSE 消息、header map、COSE_Key、recipient 和 signature 结构时，接受 RFC 8949 允许的全部合法编码。`Sig_structure`、`MAC_structure`、`Enc_structure` 使用收到的 protected bstr 原始字节，也原样使用 `external_aad` 和 payload，不把 protected 重新编码后再验。
+
+嵌套深度上限 64，单个数组、map 或字节串的项数上限 100000。声明的长度大于剩余输入时直接拒绝，不会按声明的长度分配。
+
+| 编码 | 本库行为 | 依据 | 测试 |
+| --- | --- | --- | --- |
+| 非最短整数、非最短长度前缀 | 接受 | RFC 8949 §3；§4.2.1 只约束确定性编码 | `non-shortest integers and lengths are accepted` |
+| 不定长 bstr / tstr，含分块字符串 | 接受。分块本身必须是定长、类型一致 | RFC 8949 §3.2.2、§3.2.3 | `indefinite strings, arrays, and maps are accepted` |
+| 不定长 array / map | 接受 | RFC 8949 §3.2.4、§3.2.5 | `indefinite strings, arrays, and maps are accepted`；`noncanonical protected Mac0 verifies and tamper fails` |
+| map 键任意顺序 | 接受。生成时才排序 | RFC 8949 §4.2.1、§5.6 | `map key order does not matter` |
+| 半精度、单精度、双精度浮点（header 值） | 接受 | RFC 8949 §3.3 | `half, single, and double floats are accepted` |
+| 带正确的 COSE 外层 tag，或完全没有 tag | 接受 | RFC 9052 §2 | `COSE tag may be present or absent` |
+| 无关 tag 包在正确的 COSE tag 外面 | 接受，剥掉外层 tag | RFC 8949 tag；RFC 9052 §2 | `unrelated tag wrapping the COSE tag is accepted` |
+| 用别的 tag 代替 COSE tag，或换成另一种 COSE tag | 拒绝 | RFC 9052 §2。cose-wg `sign-fail-01` 属于这一类 | `wrong COSE tag is rejected` |
+| map 重复键 | 拒绝 | RFC 8949 §5.6；RFC 9052 §3 | `duplicate CBOR map key is rejected` |
+| protected 与 unprotected 出现同一个 label | 拒绝 | RFC 9052 §3 | `header label in both buckets is rejected` |
+| 类型错误（header 不是 map、kty 不是整数） | 拒绝 | RFC 9052 的结构 | `header type error is rejected` |
+| 截断、保留的附加信息、非法 UTF-8、尾随字节 | 拒绝 | RFC 8949 §3 | `truncated and huge CBOR is rejected` |
+| 超深嵌套、超大长度声明、随机字节 | 拒绝或不接受，不崩溃、不按声明长度分配 | 深度 64，单项 100000 | `deep nesting and huge lengths do not crash`；`random and truncated CBOR does not crash` |
+| protected 用非最短整数、键乱序或不定长 map，签名 / MAC / AEAD 覆盖这些原始字节 | 接受并验签或解密 | RFC 9052 §4.4、§5.3、§6.3 | `noncanonical protected Sign1 verifies and tamper fails`；`noncanonical protected Mac0 verifies and tamper fails`；`noncanonical protected Encrypt0 decrypts and tamper fails`；`noncanonical signer protected COSE_Sign verifies` |
+| 把 protected 重新编码成确定性形式后仍用原来的签名、MAC 或密文 | 拒绝 | RFC 9052：结构里必须是收到的 bstr | 同上四项里的篡改断言 |
+| 改 payload 或签名字节 | 拒绝 | RFC 9052 | `noncanonical protected Sign1 verifies and tamper fails` |
+| 本库自己生成的消息 | 确定性编码 | RFC 8949 §4.2.1 | `generated messages stay deterministically encoded` |
+| RFC 8949 附录 A 的合法值 | 接受 | RFC 8949 附录 A | `RFC 8949 appendix A well-formed values decode` |
+| 非最短或不定长的 COSE_Key | 接受，再编码时改为确定性形式 | RFC 9052 §7；RFC 8949 §4.2.1 | `noncanonical COSE_Key is accepted` |
+| cose-wg 六条 pass-01（protected 为 `h'A0'`，校验材料按 `h''` 计算） | 拒绝 | 示例与 RFC 9052 冲突，不是编码形式问题 | `cose-wg examples for supported structures` |
+
+`cmd/noncanonical` 用上面的 Sign1（非最短 tag、非最短数组长度、alg 用 `0x3807`）和 Mac0（protected 为不定长 map `bf0105ff`）做一次可运行的解析和校验。
+
 ## 结构
 
 ```
+cbor_lenient.mbt                    接受合法 CBOR 的解码器
 alg.mbt header.mbt structures.mbt   算法、头、Sig/MAC/Enc 结构
 key.mbt                             COSE_Key
-crypto_ops.mbt                      调用 mooncry 的签名、MAC、GCM
+crypto_ops.mbt                      调用 mooncry 的签名、MAC、AEAD
 sign1.mbt sign.mbt mac0.mbt mac.mbt encrypt0.mbt encrypt.mbt
-cmd/main cmd/webauthn cmd/multi_sign cmd/encrypt_recipients
+cmd/main cmd/webauthn cmd/multi_sign cmd/encrypt_recipients cmd/noncanonical
 testdata/cose-wg                    cose-wg/Examples
 scripts/gen_vectors.py              由 JSON 生成 vectors_gen_test.mbt
 ```
@@ -155,7 +190,6 @@ scripts/gen_vectors.py              由 JSON 生成 vectors_gen_test.mbt
 **不做**
 
 - CWT、JOSE / JWT：不在本库范围，本库只处理 COSE 消息和 COSE_Key。
-- 非规范 CBOR：由所用 CBOR 库直接拒绝。
 
 ## 和 mooncred 的差别
 
@@ -173,7 +207,7 @@ scripts/gen_vectors.py              由 JSON 生成 vectors_gen_test.mbt
 | CWT / JOSE | 无 | 有 |
 | ECDH-ES + HKDF、ES384 / ES512 | 无。mooncry 0.95.0 没有公开的 P-384 / P-521 ECDSA，也没有可直接调用的 P-256 ECDH | 不在其 COSE 文档范围内 |
 
-本库不实现 CWT。密码学与 CBOR 分别来自 mooncry 和 `2515050242/cbor`。
+本库不实现 CWT。密码学来自 mooncry。写出消息时的确定性 CBOR 来自 `2515050242/cbor`；读入消息使用仓库里的宽松解码器。
 
 ## 来源与许可证
 

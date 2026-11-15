@@ -1,6 +1,7 @@
 import {
   "2515050242/cbor",
   "cc06b/mooncry/lib",
+  "moonbitlang/core/encoding/utf8",
 }
 
 import {

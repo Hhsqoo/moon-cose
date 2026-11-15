@@ -58,7 +58,7 @@ fn expect_bytes(
   value : @cbor.CborValue,
   what : String,
 ) -> Bytes raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Bytes(b) => b
     _ => raise BadStructure("\{what} must be a byte string")
   }
@@ -77,7 +77,7 @@ fn seen_label(seen : Array[Label], label : Label) -> Bool {
 ///|
 /// Read a header map. Duplicate labels are an error.
 pub fn Header::from_cbor(value : @cbor.CborValue) -> Header raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Map(pairs) => {
       let mut alg = None
       let mut crit = []
@@ -122,7 +122,7 @@ pub fn Header::from_cbor(value : @cbor.CborValue) -> Header raise CoseError {
 
 ///|
 fn crit_from_cbor(value : @cbor.CborValue) -> Array[Label] raise CoseError {
-  match value {
+  match cbor_unwrap(value) {
     @cbor.Array(items) => {
       if items.length() == 0 {
         raise BadStructure("crit array must not be empty")
@@ -218,6 +218,52 @@ pub fn Protected::from_raw(raw : Bytes) -> Protected raise CoseError {
   } else {
     let header = Header::from_cbor(decode_cbor(raw))
     { raw, header, }
+  }
+}
+
+///|
+fn occupied_labels(header : Header) -> Array[Label] {
+  let out : Array[Label] = []
+  if header.alg is Some(_) {
+    out.push(Label::Int(1))
+  }
+  if header.crit.length() > 0 {
+    out.push(Label::Int(2))
+  }
+  if header.content_type is Some(_) {
+    out.push(Label::Int(3))
+  }
+  if header.kid is Some(_) {
+    out.push(Label::Int(4))
+  }
+  if header.iv is Some(_) {
+    out.push(Label::Int(5))
+  }
+  if header.partial_iv is Some(_) {
+    out.push(Label::Int(6))
+  }
+  for i = 0; i < header.rest.length(); i = i + 1 {
+    out.push(header.rest[i].0)
+  }
+  out
+}
+
+///|
+/// RFC 9052 section 3: a label may appear in only one of the two buckets.
+fn reject_shared_header_labels(
+  prot : Header,
+  unprot : Header,
+) -> Unit raise CoseError {
+  let left = occupied_labels(prot)
+  let right = occupied_labels(unprot)
+  for i = 0; i < left.length(); i = i + 1 {
+    for j = 0; j < right.length(); j = j + 1 {
+      if left[i] == right[j] {
+        raise BadStructure(
+          "header label appears in both protected and unprotected headers",
+        )
+      }
+    }
   }
 }
 

@@ -61,10 +61,12 @@ pub fn Sign::sign(
   if signers.length() == 0 {
     raise BadStructure("COSE_Sign needs at least one signer")
   }
+  reject_shared_header_labels(protected_header, unprotected)
   let body = Protected::from_header(protected_header)
   let signatures : Array[Signer] = []
   for i = 0; i < signers.length(); i = i + 1 {
     let input = signers[i]
+    reject_shared_header_labels(input.protected_header, input.unprotected)
     let prot = Protected::from_header(input.protected_header)
     let draft : Signer = {
       protected_header: prot,
@@ -90,7 +92,7 @@ pub fn Sign::sign(
 pub fn Sign::decode(bytes : Bytes) -> Sign raise CoseError {
   let (tagged, items) = decode_message(bytes, 98UL, 4, "COSE_Sign")
   let raw = cbor_bstr_field(items[0], "protected header")
-  let sigs = match items[3] {
+  let sigs = match cbor_unwrap(items[3]) {
     @cbor.Array(rows) => rows
     _ => raise BadStructure("COSE_Sign signatures must be an array")
   }
@@ -99,25 +101,31 @@ pub fn Sign::decode(bytes : Bytes) -> Sign raise CoseError {
   }
   let signatures : Array[Signer] = []
   for i = 0; i < sigs.length(); i = i + 1 {
-    match sigs[i] {
+    match cbor_unwrap(sigs[i]) {
       @cbor.Array(row) => {
         if row.length() != 3 {
           raise BadStructure("COSE_Signature must have 3 items")
         }
         let signer_raw = cbor_bstr_field(row[0], "signer protected header")
+        let signer_prot = Protected::from_raw(signer_raw)
+        let signer_unprot = Header::from_cbor(row[1])
+        reject_shared_header_labels(signer_prot.header, signer_unprot)
         signatures.push({
-          protected_header: Protected::from_raw(signer_raw),
-          unprotected: Header::from_cbor(row[1]),
+          protected_header: signer_prot,
+          unprotected: signer_unprot,
           signature: cbor_bstr_field(row[2], "signature"),
         })
       }
       _ => raise BadStructure("COSE_Signature must be an array")
     }
   }
+  let protected_header = Protected::from_raw(raw)
+  let unprotected = Header::from_cbor(items[1])
+  reject_shared_header_labels(protected_header.header, unprotected)
   {
     tagged,
-    protected_header: Protected::from_raw(raw),
-    unprotected: Header::from_cbor(items[1]),
+    protected_header,
+    unprotected,
     payload: cbor_payload_field(items[2]),
     signatures,
   }

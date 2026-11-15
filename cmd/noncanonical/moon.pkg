@@ -1,0 +1,6 @@
+import {
+  "Hhsqoo/cose",
+  "moonbitlang/core/encoding/hex",
+}
+
+pkgtype(kind: "executable")

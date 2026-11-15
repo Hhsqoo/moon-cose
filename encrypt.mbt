@@ -21,15 +21,18 @@ pub extend Encrypt with Eq::{not_equal}
 pub fn Encrypt::decode(bytes : Bytes) -> Encrypt raise CoseError {
   let (tagged, items) = decode_message(bytes, 96UL, 4, "COSE_Encrypt")
   let raw = cbor_bstr_field(items[0], "protected header")
-  let ciphertext = match items[2] {
+  let protected_header = Protected::from_raw(raw)
+  let unprotected = Header::from_cbor(items[1])
+  reject_shared_header_labels(protected_header.header, unprotected)
+  let ciphertext = match cbor_unwrap(items[2]) {
     @cbor.Bytes(b) => Some(b)
     @cbor.Simple(22) => None
     _ => raise BadStructure("ciphertext must be a byte string or null")
   }
   {
     tagged,
-    protected_header: Protected::from_raw(raw),
-    unprotected: Header::from_cbor(items[1]),
+    protected_header,
+    unprotected,
     ciphertext,
     recipients: decode_recipients(items[3]),
   }
@@ -61,6 +64,7 @@ pub fn Encrypt::encrypt(
   if recipients.length() == 0 {
     raise BadStructure("COSE_Encrypt needs at least one recipient")
   }
+  reject_shared_header_labels(protected_header, unprotected)
   let prot = Protected::from_header(protected_header)
   let alg = resolve_alg(prot.header, unprotected)
   let iv = resolve_iv(alg, prot.header, unprotected, None)
@@ -99,11 +103,9 @@ fn seal_recipient(
       Some(kw_wrap(alg, symmetric_key(input.key), cek))
     other => raise UnsupportedAlg(other.name())
   }
-  {
-    protected_header: Protected::from_header(Header::empty()),
-    unprotected: input.unprotected,
-    ciphertext,
-  }
+  let protected_header = Protected::from_header(Header::empty())
+  reject_shared_header_labels(protected_header.header, input.unprotected)
+  { protected_header, unprotected: input.unprotected, ciphertext, }
 }
 
 ///|

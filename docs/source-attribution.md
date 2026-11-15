@@ -12,9 +12,9 @@
 - 包：`2515050242/cbor@0.1.2`
 - 仓库：https://github.com/2515050242/moonbit-cbor-RFC-8949-CBOR-Concise-Binary-Object-Representation
 - 许可证：Apache-2.0
-- 用途：全部 CBOR 编解码。map 按 RFC 8949 第 4.2 节做确定性排序，`Sig_structure` 依赖这一点。
-- 选择原因：`mizchi/cbor@0.1.1`（MIT）在 MoonBit 0.10.19 上无法安装（`moon.mod.json` 已不受支持），且其 map 编码不排序键。本仓库没有再实现一份 CBOR 编解码器。
-- 限制：该解码器拒绝非规范的整数和长度编码。cose-wg 示例使用规范编码；非规范的 COSE 消息会得到 `MalformedCbor`。
+- 用途：本库生成消息时的 CBOR 编码。map 按 RFC 8949 §4.2.1 做确定性排序，`Sig_structure`、`MAC_structure`、`Enc_structure` 的外层数组依赖这一点。
+- 选择原因：`mizchi/cbor@0.1.1`（MIT）在 MoonBit 0.10.19 上无法安装（`moon.mod.json` 已不受支持），且其 map 编码不排序键。
+- 解码：该包的解码器拒绝非最短整数和长度。COSE 互通需要接受 RFC 8949 允许的全部合法编码，因此读入路径使用本仓库的 `cbor_lenient.mbt`。它产出同一个 `CborValue`，重复键、截断和非法 UTF-8 仍然拒绝。验签使用 protected bstr 的原始字节，不经过这套编码器重写。
 
 ## cc06b/mooncry
 
