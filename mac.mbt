@@ -48,13 +48,50 @@ pub fn Mac::encode(self : Mac) -> Bytes {
 }
 
 ///|
-/// Check the tag after unwrapping the content key from a matching recipient.
+/// MAC `payload` and distribute `mac_key` through `recipients`.
+/// Nested recipients wrap the parent KEK, then the top layer wraps `mac_key`.
+pub fn Mac::mac(
+  protected_header : Header,
+  unprotected : Header,
+  payload : Bytes?,
+  external_aad : Bytes,
+  mac_key : Bytes,
+  recipients : Array[RecipientInput],
+  tagged~ : Bool = true,
+) -> Mac raise CoseError {
+  reject_shared_header_labels(protected_header, unprotected)
+  let prot = Protected::from_header(protected_header)
+  let alg = resolve_alg(prot.header, unprotected)
+  let tbs = mac_structure("MAC", prot.raw, external_aad, payload_bytes(payload))
+  {
+    tagged,
+    protected_header: prot,
+    unprotected,
+    payload,
+    tag: mac_with(alg, CoseKey::Sym(SymKey::new(mac_key)), tbs),
+    recipients: seal_recipients(recipients, mac_key),
+  }
+}
+
+///|
+/// Check the tag after unwrapping the MAC key from a matching recipient.
 pub fn Mac::verify(
   self : Mac,
   external_aad : Bytes,
   key : CoseKey,
 ) -> Unit raise CoseError {
-  let cek = open_cek(self.recipients, key)
+  self.verify_with(external_aad, [key])
+}
+
+///|
+/// Check the tag using any key in `keys`. Each recipient layer is unwrapped
+/// before the recovered MAC key is compared.
+pub fn Mac::verify_with(
+  self : Mac,
+  external_aad : Bytes,
+  keys : Array[CoseKey],
+) -> Unit raise CoseError {
+  let candidates = content_keys(self.recipients, keys)
   let alg = resolve_alg(self.protected_header.header, self.unprotected)
   let tbs = mac_structure(
     "MAC",
@@ -62,5 +99,14 @@ pub fn Mac::verify(
     external_aad,
     payload_bytes(self.payload),
   )
-  check_mac(alg, CoseKey::Sym(SymKey::new(cek)), tbs, self.tag)
+  let mut last : CoseError = VerificationFailed
+  for i = 0; i < candidates.length(); i = i + 1 {
+    try {
+      check_mac(alg, CoseKey::Sym(SymKey::new(candidates[i])), tbs, self.tag)
+      return
+    } catch {
+      err => last = err
+    }
+  }
+  raise last
 }

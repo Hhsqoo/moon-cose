@@ -149,6 +149,7 @@ fn sample_encrypt() -> @cose.Encrypt raise @cose.CoseError {
           kid: Some(hex("01")),
         },
         key,
+        recipients: [],
       },
     ],
   )

@@ -50,8 +50,10 @@ pub fn Encrypt::encode(self : Encrypt) -> Bytes {
 }
 
 ///|
-/// Encrypt for one or more recipients. Each recipient uses direct or AES Key Wrap.
-/// `cek` is the content key; direct recipients must hold the same bytes.
+/// Encrypt for one or more recipients. A recipient may itself contain
+/// recipients. Each layer wraps the key of the layer above it: the top
+/// layer wraps `cek`, and a nested layer wraps its parent's KEK.
+/// `direct` recipients must hold that next-layer key and cannot nest.
 pub fn Encrypt::encrypt(
   protected_header : Header,
   unprotected : Header,
@@ -68,10 +70,7 @@ pub fn Encrypt::encrypt(
   let prot = Protected::from_header(protected_header)
   let alg = resolve_alg(prot.header, unprotected)
   let iv = resolve_iv(alg, prot.header, unprotected, None)
-  let built : Array[Recipient] = []
-  for i = 0; i < recipients.length(); i = i + 1 {
-    built.push(seal_recipient(recipients[i], cek))
-  }
+  let built = seal_recipients(recipients, cek)
   let aad = enc_structure("Encrypt", prot.raw, external_aad)
   {
     tagged,
@@ -83,49 +82,49 @@ pub fn Encrypt::encrypt(
 }
 
 ///|
-fn seal_recipient(
-  input : RecipientInput,
-  cek : Bytes,
-) -> Recipient raise CoseError {
-  let alg = match input.unprotected.alg {
-    Some(value) => value.normalize()
-    None => raise BadStructure("recipient alg is missing")
-  }
-  check_key_alg(input.key.algorithm(), alg)
-  let ciphertext = match alg {
-    CoseAlg::Direct => {
-      if !bytes_eq(symmetric_key(input.key), cek) {
-        raise BadStructure("direct recipient key is not the content key")
-      }
-      None
-    }
-    CoseAlg::A128KW | CoseAlg::A192KW | CoseAlg::A256KW =>
-      Some(kw_wrap(alg, symmetric_key(input.key), cek))
-    other => raise UnsupportedAlg(other.name())
-  }
-  let protected_header = Protected::from_header(Header::empty())
-  reject_shared_header_labels(protected_header.header, input.unprotected)
-  { protected_header, unprotected: input.unprotected, ciphertext, }
-}
-
-///|
 /// Open the message with one recipient key. The key's kid must match when both sides have one.
 pub fn Encrypt::decrypt(
   self : Encrypt,
   external_aad : Bytes,
   key : CoseKey,
 ) -> Bytes raise CoseError {
-  let cek = open_cek(self.recipients, key)
+  self.decrypt_with(external_aad, [key])
+}
+
+///|
+/// Open the message with any of `keys`. Nested recipients are unwrapped
+/// from the inside out; a leaf key is not used as the content key.
+/// Every successfully unwrapped CEK is tried. A path whose key unwraps
+/// but fails content authentication does not suppress another path.
+pub fn Encrypt::decrypt_with(
+  self : Encrypt,
+  external_aad : Bytes,
+  keys : Array[CoseKey],
+) -> Bytes raise CoseError {
+  let candidates = content_keys(self.recipients, keys)
   let alg = resolve_alg(self.protected_header.header, self.unprotected)
-  let iv = resolve_iv(
-    alg,
-    self.protected_header.header,
-    self.unprotected,
-    key.base_iv(),
-  )
-  let aad = enc_structure("Encrypt", self.protected_header.raw, external_aad)
-  match self.ciphertext {
-    None => raise DecryptionFailed
-    Some(ct) => content_open(alg, cek, iv, aad, ct)
+  let mut last : CoseError = DecryptionFailed
+  for i = 0; i < candidates.length(); i = i + 1 {
+    let cek = candidates[i]
+    try {
+      let iv = resolve_iv(
+        alg,
+        self.protected_header.header,
+        self.unprotected,
+        base_iv_for(keys, cek),
+      )
+      let aad = enc_structure(
+        "Encrypt",
+        self.protected_header.raw,
+        external_aad,
+      )
+      match self.ciphertext {
+        None => raise DecryptionFailed
+        Some(ct) => return content_open(alg, cek, iv, aad, ct)
+      }
+    } catch {
+      err => last = err
+    }
   }
+  raise last
 }

@@ -23,6 +23,7 @@ fn recipient(key : @cose.CoseKey) -> @cose.RecipientInput {
   {
     unprotected: { ..@cose.Header::with_alg(@cose.A128KW), kid: Some(kid), },
     key,
+    recipients: [],
   }
 }
 
