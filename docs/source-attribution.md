@@ -5,7 +5,9 @@
 - 仓库：https://github.com/google/coset
 - 许可证：Apache-2.0
 - 移植范围：COSE 头图、常见 label、`Sig_structure` / `MAC_structure` / `Enc_structure`，以及 `COSE_Sign1`、`COSE_Sign`、`COSE_Mac0`、`COSE_Mac`、`COSE_Encrypt0`、`COSE_Encrypt` 和 `COSE_recipient` 的 tagged / untagged 数组。direct 与 AES Key Wrap 的 recipient 语义按 RFC 9052 / RFC 9053，不复制 coset 源码。
-- 未移植：coset 的 Rust API、计数器签名、recipient、与 `ciborium` 绑定的编解码实现。密码学原语不来自 coset。
+- 未移植：coset 的 Rust API，以及与 `ciborium` 绑定的编解码实现。递归 COSE_recipient 按 RFC 9052 §5.1 和 §8.5 在本仓库实现，不复制 coset 源码。密码学原语不来自 coset。计数器签名的现行定义在 RFC 9338，不在 RFC 9052 的顶层消息里。
+
+多层 recipient 的对照字节来自 `scripts/nested_vectors.py`。脚本使用 Python `cryptography` 41.0.7（Apache-2.0 或 BSD-3-Clause）做 AES Key Wrap 和 AES-GCM，HMAC 使用 Python 标准库。这些字节不是 moon-cose 自己加密后再解密的结果。cose-wg/Examples 没有同时满足“至少三层”和“只用本库已实现算法”的官方嵌套向量。
 
 ## 2515050242/cbor
 

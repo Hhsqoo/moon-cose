@@ -2,7 +2,7 @@
 
 [English] COSE (RFC 9052 / RFC 9053) signing and encryption for MoonBit. Generated messages use RFC 8949 deterministic CBOR. Parsing accepts every well-formed CBOR encoding.
 
-MoonBit 上的 COSE 签名与加密库。除 `COSE_Sign1`、`COSE_Mac0`、`COSE_Encrypt0` 外，还实现多名签名者的 `COSE_Sign`，以及带 direct / AES Key Wrap recipient 的 `COSE_Mac` 和 `COSE_Encrypt`。密码学调用 [mooncry](https://github.com/cc06b/mooncry)。生成消息时用 [2515050242/cbor](https://github.com/2515050242/moonbit-cbor-RFC-8949-CBOR-Concise-Binary-Object-Representation) 做 RFC 8949 §4.2.1 确定性编码；解析接受所有合法 CBOR 编码。生成用确定性编码，解析接受所有合法编码。
+MoonBit 上的 COSE 签名与加密库。除 `COSE_Sign1`、`COSE_Mac0`、`COSE_Encrypt0` 外，还实现多名签名者的 `COSE_Sign`，以及带 direct / AES Key Wrap recipient 的 `COSE_Mac` 和 `COSE_Encrypt`，recipient 可以多层嵌套。密码学调用 [mooncry](https://github.com/cc06b/mooncry)。生成消息时用 [2515050242/cbor](https://github.com/2515050242/moonbit-cbor-RFC-8949-CBOR-Concise-Binary-Object-Representation) 做 RFC 8949 §4.2.1 确定性编码；解析接受所有合法 CBOR 编码。生成用确定性编码，解析接受所有合法编码。
 
 ## 安装
 
@@ -23,16 +23,17 @@ moon run --target native cmd/main
 
 `cmd/main` 对一段 CBOR 负载做 EdDSA `COSE_Sign1` 签名并验签，再做 HMAC-256/256 的 Mac0 和 A256GCM 的 Encrypt0 往返。
 
-另外三个示例都使用本期已经实现的算法：
+示例都使用已经实现的算法：
 
 ```sh
 moon run --target native cmd/webauthn
 moon run --target native cmd/multi_sign
 moon run --target native cmd/encrypt_recipients
 moon run --target native cmd/noncanonical
+moon run --target native cmd/nested
 ```
 
-`cmd/webauthn` 把 ES256 和 EdDSA 公钥编成 COSE_Key，再验对应的 Sign1。`cmd/multi_sign` 用 EdDSA 和 ES256 两个签名者签同一段负载。`cmd/encrypt_recipients` 用两把 A128KW 密钥包装同一把内容密钥，并分别解密。`cmd/noncanonical` 解析并验一条非规范编码的 COSE_Sign1 和一条不定长 protected 的 COSE_Mac0。
+`cmd/webauthn` 把 ES256 和 EdDSA 公钥编成 COSE_Key，再验对应的 Sign1。`cmd/multi_sign` 用 EdDSA 和 ES256 两个签名者签同一段负载。`cmd/encrypt_recipients` 用两把 A128KW 密钥包装同一把内容密钥，并分别解密。`cmd/noncanonical` 解析并验一条非规范编码的 COSE_Sign1 和一条不定长 protected 的 COSE_Mac0。`cmd/nested` 构造三层 AES-KW，外加一条 direct 分支，分别解密，并验一条三层 COSE_Mac。
 
 库内签名一条文本：
 
@@ -84,7 +85,7 @@ decoded.verify(b"", key)
 | COSE_Sign | 同上，可多名签名者 | 98 |
 | COSE_Mac0 / COSE_Mac | HMAC 256/64 (4)、256/256 (5)、384/384 (6)、512/512 (7) | 17 / 97 |
 | COSE_Encrypt0 / COSE_Encrypt | A128GCM (1)、A192GCM (2)、A256GCM (3)、ChaCha20/Poly1305 (24)、AES-CCM 八个参数组 (10–13、30–33) | 16 / 96 |
-| recipient | direct (-6)、A128KW (-3)、A192KW (-4)、A256KW (-5) | 无 |
+| recipient | direct (-6)、A128KW (-3)、A192KW (-4)、A256KW (-5)，可递归嵌套 | 无 |
 | COSE_Key | OKP (kty 1, Ed25519 crv 6)、EC2 (kty 2, P-256 crv 1)、Symmetric (kty 4)，含 Base IV | 无 |
 
 头 label：alg (1)、crit (2)、content type (3)、kid (4)、IV (5)、partial IV (6)。`crit` 里出现 1–6 以外的 label 会拒绝。创建空 protected 头时编码为零长度 bstr（`h''`）；解码同时接受 `h''` 和 `h'a0'`。
@@ -93,7 +94,7 @@ ES256 签名是 RFC 9053 的 64 字节 `r || s`。本库签名使用 mooncry 的
 
 ## 测试
 
-`moon test --target native --deny-warn` 当前 48 项全部通过。其中一项遍历 123 条 cose-wg 向量。
+`moon test --target native --deny-warn` 当前 53 项全部通过。其中一项遍历 123 条 cose-wg 向量。原有 48 项仍在这 53 项里。多层 recipient 的密码学对照不是这 123 条，见下一节。
 
 | 目录 | 执行 | 验签/解密通过 | 失败向量被拒绝 | 不支持的算法被拒绝 | 与规范不一致的示例被拒绝 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -151,6 +152,26 @@ ES256 签名是 RFC 9053 的 64 字节 `r || s`。本库签名使用 mooncry 的
 
 `cmd/noncanonical` 用上面的 Sign1（非最短 tag、非最短数组长度、alg 用 `0x3807`）和 Mac0（protected 为不定长 map `bf0105ff`）做一次可运行的解析和校验。
 
+## 完整标准兼容目标与多层接收方处理方案
+
+目标分两层，不能混成“已实现全部 COSE 标准”。
+
+RFC 9052 规定的顶层消息是 COSE_Sign、COSE_Sign1、COSE_Encrypt、COSE_Encrypt0、COSE_Mac、COSE_Mac0（§2 的 CDDL）。计数器签名不在这份清单里：RFC 9052 引言写明，推进到 Internet Standard 时已把计数器签名从本文删除，放到另行发表的文档。该文档是 RFC 9338，它更新 RFC 9052，并定义 CounterSignatureV2。因此未实现计数器签名，不等于 RFC 9052 的消息结构不完整。
+
+RFC 9053 是算法注册和用法，不是“实现了 COSE 就必须实现表里每一种算法”。本库交付的是下面点名的算法。表外算法返回 `UnsupportedAlg`，这不改变上面的结构处理目标。
+
+多层接收方按下面的规则处理：
+
+1. COSE_recipient 是三元或四元数组。没有第四元就是叶子；第四元是至少一个子 recipient。嵌套深度上限 8，节点上限 32。构造和解析用同一预算，所有分支加在一起计算。
+2. 解密或验 MAC 时从内向外。子层的输出是本层的 KEK，本层再用自己的 ciphertext 解出上一层的密钥。最外层解出的才是 CEK 或 MAC 密钥。
+3. direct 的 `recipients` 必须缺省（RFC 9052 §8.5.1），所以它只能是叶子。ciphertext 必须是零长度 bstr。识别出的对称密钥就是上一层的密钥。
+4. “direct 必须是消息上的唯一模式”指的是分发内容密钥的那一层（RFC 9052 §8.5.1）。AES-KW 的 `recipients` 可以存在（§8.5.2）。因此顶层可以是两个 AES-KW 分支，其中一个分支的唯一子接收方是 direct：direct 不是顶层的同级，也没有自己的子层。同一个 recipients 数组里不能既有 direct 又有 AES-KW，因为那一把密钥不能既是预共享密钥本身，又是被另一把密钥包住的随机密钥。
+5. direct 和 AES-KW 的 protected map 必须为空（RFC 9052 §5.4、§8.5.1、§8.5.2，RFC 9053 §6.1.1、§6.2.1）。空 map 的两种编码都接受：零长度 bstr `h''`，以及 bstr 里的 `h'a0'`（RFC 9052 §3：接收方必须两者都接受；发送方 SHOULD 用 `h''`）。收到的原始 bstr 会原样保留，不会重写成另一种空 map。map 里若有参数则拒绝。
+6. 叶子上的 AES-KW 用 kid 选中的预共享密钥解包。有子 recipient 时，KEK 只来自子层。同一层解开多把候选密钥时，内容认证失败的候选不会挡住下一把。
+7. 内容加密的 AAD 仍是 body 的 Enc_structure，使用 body protected 的原始字节。AES-KW 本身不带 AAD。
+
+cose-wg/Examples 里没有三层、且只用本库已实现算法的嵌套 recipient 向量。对照向量由 `scripts/nested_vectors.py` 生成，密码学来自 Python `cryptography` 41.0.7（Apache-2.0 或 BSD-3-Clause）的 AES-KW（RFC 3394）、AES-GCM 和标准库 HMAC-SHA-256，CBOR 按最短确定性形式手写。测试比对的是这组独立字节，不是本库自己加密再自己解密的结果。本库用同一组密钥重新构造时，字节与该脚本一致。
+
 ## 结构
 
 ```
@@ -159,37 +180,37 @@ alg.mbt header.mbt structures.mbt   算法、头、Sig/MAC/Enc 结构
 key.mbt                             COSE_Key
 crypto_ops.mbt                      调用 mooncry 的签名、MAC、AEAD
 sign1.mbt sign.mbt mac0.mbt mac.mbt encrypt0.mbt encrypt.mbt
-cmd/main cmd/webauthn cmd/multi_sign cmd/encrypt_recipients cmd/noncanonical
+cmd/main cmd/webauthn cmd/multi_sign cmd/encrypt_recipients cmd/noncanonical cmd/nested
 testdata/cose-wg                    cose-wg/Examples
 scripts/gen_vectors.py              由 JSON 生成 vectors_gen_test.mbt
+scripts/nested_vectors.py           独立生成多层 recipient 对照字节
 ```
 
 验签路径读取消息里的 protected bstr，原样放进 `Sig_structure` / `MAC_structure` / `Enc_structure`，再交给 mooncry。AES-GCM 的 AAD 是 `Enc_structure` 的 CBOR，不是调用方的 `external_aad` 本身；`external_aad` 嵌在该结构里。
 
 ## 功能边界
 
-本期（2026 MoonBit 十一月黑客松）的范围以本节为准，下面三类之外的功能都不在本期计划内。
+**当前交付，已实现并有测试**
 
-**本期交付，已实现并有测试**
-
-- 全部六种 COSE 消息结构：COSE_Sign1、COSE_Sign（多名签名者）、COSE_Mac0、COSE_Mac、COSE_Encrypt0、COSE_Encrypt。
-- 单层 recipient，密钥分发方式为 direct (-6) 和 A128KW / A192KW / A256KW。
-- 签名算法 EdDSA (Ed25519)、ES256；MAC 算法 HMAC 256/64、256/256、384/384、512/512；内容加密算法 A128GCM、A192GCM、A256GCM、ChaCha20/Poly1305、AES-CCM 八个参数组。
+- 六种 COSE 消息：COSE_Sign1、COSE_Sign、COSE_Mac0、COSE_Mac、COSE_Encrypt0、COSE_Encrypt。
+- 递归 COSE_recipient，深度最多 8 层、节点最多 32 个。direct (-6) 与 A128KW / A192KW / A256KW 可以按上一节的规则组成多层和多分支。单层 recipient 仍可用。
+- 签名 EdDSA (Ed25519)、ES256。MAC 为 HMAC 256/64、256/256、384/384、512/512。内容加密为 A128GCM、A192GCM、A256GCM、ChaCha20/Poly1305、AES-CCM 的八个参数组。
 - COSE_Key（OKP / EC2 / Symmetric，含 Base IV），以及 partial IV 与 Base IV 的组合。
-- 用 cose-wg/Examples 的 123 条向量逐条验证，结果见“测试”一节。
+- cose-wg/Examples 的 123 条向量，统计见“测试”一节。多层 AES-KW / direct 另有 `cryptography` 41.0.7 对照。
 
-**本期不实现，遇到时明确报 `UnsupportedAlg`**
+**尚未实现**
 
-- ES384、ES512、Ed448：依赖的 mooncry 0.95.0 没有公开 P-384 / P-521 ECDSA 和 Ed448。
-- ECDH-ES / ECDH-SS 与 HKDF 密钥派生：mooncry 0.95.0 没有单独的 ECDH 接口。
-- AES-CBC-MAC。
-- 计数器签名、多层嵌套 recipient。
+这些遇到时会拒绝，不能把它们说成已经兼容。
 
-这些属于暂未完成，依赖库提供相应原语后可以在之后的版本补上，本期不承诺。
+- RFC 9338 的计数器签名（CounterSignatureV2 / CounterSignature0V2）。这不属于 RFC 9052 的六种顶层消息。
+- ES384、ES512、Ed448。mooncry 0.95.0 没有公开的 P-384 / P-521 ECDSA 和 Ed448。
+- ECDH-ES / ECDH-SS、HKDF、direct+HKDF（RFC 9053 §6.1.2、§6.3、§6.4）。mooncry 0.95.0 没有单独的 ECDH 接口。
+- AES-CBC-MAC，以及 RSA 等密钥传送算法。
+- RFC 9053 里上面没有点名的算法。本库不承诺实现该文档的全部算法表。
 
 **不做**
 
-- CWT、JOSE / JWT：不在本库范围，本库只处理 COSE 消息和 COSE_Key。
+- CWT、JOSE / JWT。本库只处理 COSE 消息和 COSE_Key。
 
 ## 和 mooncred 的差别
 
@@ -199,7 +220,7 @@ scripts/gen_vectors.py              由 JSON 生成 vectors_gen_test.mbt
 | --- | --- | --- |
 | COSE_Sign1 / Mac0 / Encrypt0 | 有 | 有 |
 | 多名签名者的 COSE_Sign | 有 | 文档未列 |
-| 带 recipient 的 COSE_Mac、COSE_Encrypt | 有，direct 与 A128/A192/A256KW | 文档未列 |
+| 带 recipient 的 COSE_Mac、COSE_Encrypt | 有，direct 与 A128/A192/A256KW，可多层 | 文档未列 |
 | COSE_Key（OKP / EC2 / Symmetric，含 Base IV） | 有 | 文档未列 |
 | HMAC 256/64、384/384、512/512 | 有 | 未作为独立 COSE 算法表列出 |
 | A192GCM、ChaCha20-Poly1305、AES-CCM 八个参数组 | 有 | 文档未列 |
