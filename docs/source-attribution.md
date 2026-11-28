@@ -35,9 +35,15 @@
 - 没有公开的 P-384 / P-521 ECDSA，也没有单独的 P-256 / P-384 / P-521 ECDH。因此 ES384、ES512 和 NIST 曲线上的 ECDH 未实现。X25519 与 X448 使用公开的 RFC 7748 接口。
 - `aes_gcm_*` 与 ChaCha20-Poly1305 只接受 12 字节 nonce。AES-CCM 的 nonce 长度按 RFC 9053：`AES-CCM-16-*` 为 13 字节，`AES-CCM-64-*` 为 7 字节。partial IV 与密钥的 Base IV 按右对齐异或。
 
+## cryptography 41.0.7
+
+- 包：Python `cryptography` 41.0.7（Apache-2.0 或 BSD-3-Clause）
+- 用途：测试预言机，不是运行时依赖，也没有放进仓库。`scripts/kdf_oracle.py`、`scripts/nested_vectors.py`、`scripts/gen_vectors.py` 用它计算 HKDF、X25519、X448、AES-KW、AES-GCM、AES-CBC、RSAES-OAEP，以及一部分签名核对。嵌套向量里的 HMAC-SHA-256 用 Python 标准库。
+- 测试里写死的期望字节来自这些脚本，不是本库加密后再解密的结果。
+
 ## cose-wg/Examples
 
 - 仓库：https://github.com/cose-wg/Examples
 - 许可证：Unlicense（见 `testdata/cose-wg/UNLICENSE`）
 - 用途：`testdata/cose-wg/` 下的 JSON 向量。`scripts/gen_vectors.py` 生成 `vectors_gen_test.mbt`。
-- 执行范围：支持的结构（Sign1、Sign、Mac0、Encrypt0）里每条 JSON。`COSE_Mac` 与 `COSE_Encrypt`（带 recipient 的 enveloped）只随目录保存，不进入通过计数。
+- 执行范围：`vectors_run_test.mbt` 跑全部 123 条，包括带 recipient 的 `COSE_Mac` 和 `COSE_Encrypt`。分类数字见 README。

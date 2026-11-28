@@ -18,7 +18,9 @@ fn payload_bytes(payload : Bytes?) -> Bytes {
 
 ///|
 /// `Sig_structure` from RFC 9052. `sign_protected` is present only for the
-/// `"Signature"` and `"CounterSignature"` contexts.
+/// `"Signature"` and `"CounterSignature"` contexts. Passing
+/// `"CounterSignature"` builds that byte string only; countersignatures
+/// are not signed or verified.
 pub fn sig_structure(
   context : String,
   body_protected : Bytes,

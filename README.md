@@ -56,16 +56,21 @@ decoded.verify(b"", key)
 
 ## API
 
+算法名单在下一节。这里只列类型和入口。
+
 | 类型 | 作用 |
 | --- | --- |
-| `Header` / `Protected` | 未保护头图，以及 bstr 包裹的受保护头。验签使用原始 protected 字节，不重新编码。 |
-| `CoseAlg` | `ES256`、`EdDSA`、`HMAC_256_256`、`A128GCM`、`A256GCM`，以及其它 int / text。 |
-| `CoseKey` | `Okp`、`Ec2`、`Sym`。`encode` / `decode` 读写 COSE_Key。 |
-| `Sign1` | `sign`、`encode`、`decode`、`verify`。标签 18，也接受无标签数组。 |
-| `Sign` | 多名签名者。`verify_signer` 按序号验签。标签 98。 |
-| `Mac0` | HMAC-256/256。标签 17。 |
-| `Encrypt0` | A128GCM / A256GCM。密文为 `ciphertext \|\| 16 字节 tag`。标签 16。 |
-| `sig_structure` / `mac_structure` / `enc_structure` | RFC 9052 的待签名、待 MAC、AEAD AAD 字节串。 |
+| `Header` / `Protected` | 未保护头图，以及 bstr 包裹的受保护头。验签、MAC 和 AEAD 使用原始 protected 字节，不重新编码。 |
+| `CoseAlg` | 下一节列出的算法。其它 int / text 可以解码，真正使用时返回 `UnsupportedAlg`。 |
+| `CoseKey` | `Okp`、`Ec2`、`Rsa`、`Sym`。`encode` / `decode` 读写 COSE_Key。 |
+| `Sign1` | `sign`、`encode`、`decode`、`verify`。标签 18，也接受无标签数组。签名算法必须写在 protected 头里。 |
+| `Sign` | 多名签名者。`verify_signer` 按序号验签。标签 98。每个签名者的 alg 同样必须在自己的 protected 头里。 |
+| `Mac0` | 无 recipient 的 MAC。标签 17。 |
+| `Mac` | 带 recipient 的 MAC。`mac`、`verify`、`verify_with`。标签 97。 |
+| `Encrypt0` | 无 recipient 的 AEAD。密文是 `ciphertext \|\| tag`。标签 16。partial IV 与这把密钥的 Base IV 右对齐异或。 |
+| `Encrypt` | 带 recipient 的 AEAD。`encrypt`、`decrypt`、`decrypt_with`。标签 96。`cek` 是内容密钥字节。partial IV 使用密钥字节等于 `cek` 的 direct recipient 上的 Base IV。 |
+| `Recipient` / `RecipientInput` | 一层 COSE_recipient。构造时用 `RecipientInput`；叶子的 `recipients` 为空。alg 可以在 protected 或 unprotected。direct 和 AES-KW 的 protected map 必须为空，所以它们的 alg 在 unprotected。 |
+| `sig_structure` / `mac_structure` / `enc_structure` | RFC 9052 的待签名、待 MAC、AEAD AAD 字节串。`sig_structure` 接受 `"CounterSignature"` 只是拼出字节，不签名也不验签。 |
 
 错误类型 `CoseError`：
 
@@ -89,13 +94,13 @@ decoded.verify(b"", key)
 | recipient | direct (-6)、direct+HKDF-SHA-256/512 (-10/-11)、direct+HKDF-AES-128/256 (-12/-13)、A128/192/256KW (-3/-4/-5)、ECDH-ES/SS+HKDF-256/512 (-25..-28)、ECDH-ES/SS+A128/192/256KW (-29..-34)、RSAES-OAEP SHA-1/256/512 (-40/-41/-42) | 无 |
 | COSE_Key | OKP (kty 1, X25519 crv 4、X448 crv 5、Ed25519 crv 6、Ed448 crv 7)、EC2 (kty 2, P-256 crv 1)、RSA (kty 3)、Symmetric (kty 4)，含 Base IV | 无 |
 
-头 label：alg (1)、crit (2)、content type (3)、kid (4)、IV (5)、partial IV (6)，以及 KDF / ECDH 参数 salt (-20)、PartyU/PartyV (-21..-26)、ephemeral key (-1)、static key (-2)、static key id (-3)。`crit` 里出现这组以外的 label 会拒绝。创建空 protected 头时编码为零长度 bstr（`h''`）；解码同时接受 `h''` 和 `h'a0'`。
+头 label：alg (1)、crit (2)、content type (3)、kid (4)、IV (5)、partial IV (6)，以及 KDF / ECDH 参数 salt (-20)、PartyU/PartyV (-21..-26)、ephemeral key (-1)、static key (-2)、static key id (-3)。`crit` 必须在 protected 桶里，它点名的 label 也必须出现在 protected 桶里（RFC 9052 §3.1）。`crit` 里出现上面这组以外的 label 会拒绝。同一层不能同时带 IV 和 partial IV。label 7、9、11、12 是计数器签名参数，出现就拒绝，见功能边界。创建空 protected 头时编码为零长度 bstr（`h''`）；解码同时接受 `h''` 和 `h'a0'`。
 
 ES256 签名是 RFC 9053 的 64 字节 `r || s`。本库签名使用 mooncry 的 RFC 6979 确定性 k；验签接受任意合法的 `r || s`，包括示例里的非确定性签名。
 
 ## 测试
 
-`moon test --target native --deny-warn` 当前 73 项全部通过。其中一项遍历 123 条 cose-wg 向量。多层 recipient 的密码学对照不是这 123 条，见下一节。
+`moon test --target native --deny-warn` 当前 80 项全部通过。其中一项遍历 123 条 cose-wg 向量。多层 recipient 的密码学对照不是这 123 条，见下一节。
 
 | 目录 | 执行 | 验签/解密通过 | 失败向量被拒绝 | 不支持的算法被拒绝 | 与规范不一致的示例被拒绝 |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -151,6 +156,9 @@ ES256 签名是 RFC 9053 的 64 字节 `r || s`。本库签名使用 mooncry 的
 | 本库自己生成的消息 | 确定性编码 | RFC 8949 §4.2.1 | `generated messages stay deterministically encoded` |
 | RFC 8949 附录 A 的合法值 | 接受 | RFC 8949 附录 A | `RFC 8949 appendix A well-formed values decode` |
 | 非最短或不定长的 COSE_Key | 接受，再编码时改为确定性形式 | RFC 9052 §7；RFC 8949 §4.2.1 | `noncanonical COSE_Key is accepted` |
+| `crit` 不在 protected 桶，或点名的 label 不在 protected 桶 | 拒绝 | RFC 9052 §3.1 | `crit must be protected and must name a protected label` |
+| 同一层同时有 IV 和 partial IV | 拒绝 | RFC 9052 §3.1 | `IV and partial IV cannot share a layer` |
+| 头 label 7、9、11、12（计数器签名） | 拒绝。其它未知且非关键的 label 仍保留 | RFC 9052 §3.1；RFC 9338 未实现 | `countersignature labels are rejected and other unknown labels are kept` |
 | cose-wg 六条 pass-01（protected 为 `h'A0'`，校验材料按 `h''` 计算） | 拒绝 | 示例与 RFC 9052 冲突，不是编码形式问题 | `cose-wg examples for supported structures` |
 
 `cmd/noncanonical` 用上面的 Sign1（非最短 tag、非最短数组长度、alg 用 `0x3807`）和 Mac0（protected 为不定长 map `bf0105ff`）做一次可运行的解析和校验。
@@ -182,11 +190,16 @@ cbor_lenient.mbt                    接受合法 CBOR 的解码器
 alg.mbt header.mbt structures.mbt   算法、头、Sig/MAC/Enc 结构
 key.mbt                             COSE_Key
 crypto_ops.mbt                      调用 mooncry 的签名、MAC、AEAD
+kdf.mbt                             HKDF 上下文、X25519/X448、AES-CBC-MAC 扩展
+recipient.mbt                       direct、HKDF、AES-KW、ECDH、RSAES-OAEP
 sign1.mbt sign.mbt mac0.mbt mac.mbt encrypt0.mbt encrypt.mbt
-cmd/main cmd/webauthn cmd/multi_sign cmd/encrypt_recipients cmd/noncanonical cmd/nested
+cmd/main cmd/webauthn cmd/multi_sign cmd/encrypt_recipients
+cmd/noncanonical cmd/nested cmd/agreement cmd/bench
 testdata/cose-wg                    cose-wg/Examples
 scripts/gen_vectors.py              由 JSON 生成 vectors_gen_test.mbt
 scripts/nested_vectors.py           独立生成多层 recipient 对照字节
+scripts/kdf_oracle.py               HKDF / X25519 / X448 的独立期望
+bench/                              已测量的原生耗时
 ```
 
 验签路径读取消息里的 protected bstr，原样放进 `Sig_structure` / `MAC_structure` / `Enc_structure`，再交给 mooncry。AES-GCM 的 AAD 是 `Enc_structure` 的 CBOR，不是调用方的 `external_aad` 本身；`external_aad` 嵌在该结构里。
@@ -198,7 +211,7 @@ scripts/nested_vectors.py           独立生成多层 recipient 对照字节
 - 六种 COSE 消息：COSE_Sign1、COSE_Sign、COSE_Mac0、COSE_Mac、COSE_Encrypt0、COSE_Encrypt。
 - 递归 COSE_recipient，深度最多 8 层、节点最多 32 个。direct (-6) 与 A128KW / A192KW / A256KW 可以按上一节的规则组成多层和多分支。单层 recipient 仍可用。
 - 签名 EdDSA (Ed25519 与 Ed448)、ES256。MAC 为 HMAC 256/64、256/256、384/384、512/512，以及 AES-CBC-MAC 的四个参数组。内容加密为 A128GCM、A192GCM、A256GCM、ChaCha20/Poly1305、AES-CCM 的八个参数组。
-- recipient：direct、direct+HKDF（SHA-256、SHA-512、AES-128、AES-256）、A128/192/256KW、ECDH-ES/SS+HKDF-256/512、ECDH-ES/SS+A128/192/256KW（曲线只含 X25519 与 X448）、RSAES-OAEP（SHA-1、SHA-256、SHA-512，空 label）。AES-KW 仍可嵌套。direct、HKDF、ECDH 和 RSAES-OAEP 是叶子。
+- recipient：direct、direct+HKDF（SHA-256、SHA-512、AES-128、AES-256）、A128/192/256KW、ECDH-ES/SS+HKDF-256/512、ECDH-ES/SS+A128/192/256KW（曲线只含 X25519 与 X448）、RSAES-OAEP（SHA-1、SHA-256、SHA-512，空 label）。AES-KW 仍可嵌套。direct、HKDF、ECDH 和 RSAES-OAEP 是叶子。OAEP 的模数必须装得下 `2 * hashLen + 2` 再加内容密钥；1024 位模数不能做 SHA-512。
 - COSE_Key（OKP / EC2 / RSA / Symmetric，含 Base IV），以及 partial IV 与 Base IV 的组合。
 - cose-wg/Examples 的 123 条向量，统计见“测试”一节。多层 AES-KW / direct、HKDF、ECDH 和 RSAES-OAEP 另有 `cryptography` 41.0.7 对照。原生耗时见 `bench/`。
 
@@ -206,7 +219,7 @@ scripts/nested_vectors.py           独立生成多层 recipient 对照字节
 
 这些遇到时会拒绝，不能把它们说成已经兼容。
 
-- RFC 9338 的计数器签名（CounterSignatureV2 / CounterSignature0V2）。这不属于 RFC 9052 的六种顶层消息。
+- RFC 9338 的计数器签名，以及 RFC 8152 里已被它标为弃用的 CounterSignature / CounterSignature0。这不属于 RFC 9052 的六种顶层消息，本库也不验这些签名。头 label 7、9、11、12 一旦出现就拒绝：label 7 在 RFC 9052 §3.1 里不能当成普通未知头忽略。拒绝不是计数器签名的实现。
 - ES384、ES512。mooncry 0.95.0 没有公开的 P-384 / P-521 ECDSA。Ed448 已实现。
 - P-256、P-384、P-521 上的 ECDH。mooncry 0.95.0 没有单独的 NIST 曲线 ECDH 接口。X25519 与 X448 的 ECDH-ES/SS 已实现。
 - COSE_KDF_Context 的 SuppPubInfo.other 和 SuppPrivInfo。上下文目前只带算法、PartyU、PartyV、密钥位数和 recipient 的 protected bstr。

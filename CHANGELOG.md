@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Local corrections after 0.2.0. The module version is still 0.2.0 and has not been published again.
+
+- `crit` must be in the protected bucket, and every label it names must be there too. A layer cannot carry both an IV and a partial IV.
+- Header labels 7, 9, 11, and 12 are rejected. Countersignatures are not verified.
+- `COSE_Encrypt` applies the Base IV of a direct recipient whose key bytes are the content key when the message has a partial IV.
+- A recipient algorithm placed only in the protected header is used. direct and AES-KW still require an empty protected map.
+- RSAES-OAEP SHA-1 and SHA-512 are checked against cryptography 41.0.7. A 1024-bit modulus cannot carry SHA-512 OAEP.
+
 ## 0.2.0
 
 First publishable release of the expanded algorithm set.

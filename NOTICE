@@ -25,3 +25,10 @@ version and are not reimplemented here.
 Test vectors under testdata/cose-wg/ are from cose-wg/Examples
 (https://github.com/cose-wg/Examples), dedicated to the public domain under
 the Unlicense. See testdata/cose-wg/UNLICENSE.
+
+Python cryptography 41.0.7 (Apache-2.0 OR BSD-3-Clause) is a test oracle,
+not a runtime dependency, and it is not vendored. scripts/kdf_oracle.py,
+scripts/nested_vectors.py, and scripts/gen_vectors.py call it for HKDF,
+X25519, X448, AES-KW, AES-GCM, AES-CBC, RSAES-OAEP, and some signature
+checks. The nested-vector script uses the Python standard library for
+HMAC-SHA-256. Expected bytes stored in the tests come from those oracles.

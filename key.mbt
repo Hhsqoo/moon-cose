@@ -240,7 +240,7 @@ fn key_ops_from_cbor(value : @cbor.CborValue) -> Array[Int32] raise CoseError {
 }
 
 ///|
-/// Read a COSE_Key map. `kty` selects OKP, EC2, or Symmetric.
+/// Read a COSE_Key map. `kty` selects OKP, EC2, RSA, or Symmetric.
 pub fn CoseKey::from_cbor(value : @cbor.CborValue) -> CoseKey raise CoseError {
   match cbor_unwrap(value) {
     @cbor.Map(pairs) => parts_to_key(read_key_parts(pairs))

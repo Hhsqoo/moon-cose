@@ -2,6 +2,14 @@
 
 `cmd/bench` measures COSE operations on the native target. Each group is one JSON line in `raw.jsonl`. A sample is the monotonic time, in microseconds, of one batch. There are 20 samples per group. The batch size is in the JSON. `meta.txt` records the date, kernel, MoonBit toolchain, and the source commit that was measured.
 
+Reproduce the capture:
+
+```sh
+moon run --target native cmd/bench
+```
+
+The command prints one JSON object per group. `raw.jsonl` is the capture from the commit named in `meta.txt`. `cmd/bench` has not changed since that commit, so those lines are still the record for this tree. A later run will not repeat the same microseconds. The median below is taken from `raw.jsonl`, not from a fresh run.
+
 The median below is the 11th of the 20 sorted batch totals. Per-operation time is that median divided by the batch size. `raw.jsonl` is the source of these figures.
 
 | group | batch | min us | median us | max us | median us/op | samples |
