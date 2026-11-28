@@ -1,9 +1,25 @@
 ///|
+/// PartyU or PartyV nonce (RFC 9053). It is a byte string or an integer.
+pub(all) enum PartyNonce {
+  Bytes(Bytes)
+  Int(Int32)
+} derive(Eq)
+
+///|
+pub extend PartyNonce with Eq::{equal}
+
+///|
+#deprecated("Use `!=` instead", skip_current_package=true)
+#doc(hidden)
+pub extend PartyNonce with Eq::{not_equal}
+
+///|
 /// One COSE header map (protected or unprotected).
 ///
 /// `rest` keeps labels this library does not interpret, so a round trip can
-/// preserve them. Critical labels in `crit` must be in the known set
-/// (alg, crit, content type, kid, IV, partial IV).
+/// preserve them. Critical labels in `crit` must be in the known set:
+/// alg, crit, content type, kid, IV, partial IV, and the KDF parameters
+/// salt, PartyU/PartyV info, ephemeral key, and static key.
 pub(all) struct Header {
   alg : CoseAlg?
   crit : Array[Label]
@@ -11,6 +27,16 @@ pub(all) struct Header {
   kid : Bytes?
   iv : Bytes?
   partial_iv : Bytes?
+  salt : Bytes?
+  party_u_id : Bytes?
+  party_u_nonce : PartyNonce?
+  party_u_other : Bytes?
+  party_v_id : Bytes?
+  party_v_nonce : PartyNonce?
+  party_v_other : Bytes?
+  epk : CoseKey?
+  static_key : CoseKey?
+  static_kid : Bytes?
   rest : Array[(Label, @cbor.CborValue)]
 } derive(Eq)
 
@@ -32,6 +58,16 @@ pub fn Header::empty() -> Header {
     kid: None,
     iv: None,
     partial_iv: None,
+    salt: None,
+    party_u_id: None,
+    party_u_nonce: None,
+    party_u_other: None,
+    party_v_id: None,
+    party_v_nonce: None,
+    party_v_other: None,
+    epk: None,
+    static_key: None,
+    static_kid: None,
     rest: [],
   }
 }
@@ -65,6 +101,32 @@ fn expect_bytes(
 }
 
 ///|
+fn party_nonce_from(
+  value : @cbor.CborValue,
+  what : String,
+) -> PartyNonce raise CoseError {
+  match cbor_unwrap(value) {
+    @cbor.Bytes(b) => PartyNonce::Bytes(b)
+    @cbor.Integer(n) => PartyNonce::Int(int_from_i64(n))
+    @cbor.Unsigned(n) =>
+      if n > 2147483647UL {
+        raise BadStructure("\{what} integer is too large")
+      } else {
+        PartyNonce::Int(n.to_int())
+      }
+    _ => raise BadStructure("\{what} must be a byte string or an integer")
+  }
+}
+
+///|
+fn party_nonce_to_cbor(nonce : PartyNonce) -> @cbor.CborValue {
+  match nonce {
+    PartyNonce::Bytes(b) => @cbor.Bytes(b)
+    PartyNonce::Int(n) => @cbor.Integer(n.to_int64())
+  }
+}
+
+///|
 fn seen_label(seen : Array[Label], label : Label) -> Bool {
   for i = 0; i < seen.length(); i = i + 1 {
     if seen[i] == label {
@@ -85,6 +147,16 @@ pub fn Header::from_cbor(value : @cbor.CborValue) -> Header raise CoseError {
       let mut kid = None
       let mut iv = None
       let mut partial_iv = None
+      let mut salt = None
+      let mut party_u_id = None
+      let mut party_u_nonce = None
+      let mut party_u_other = None
+      let mut party_v_id = None
+      let mut party_v_nonce = None
+      let mut party_v_other = None
+      let mut epk = None
+      let mut static_key = None
+      let mut static_kid = None
       let rest : Array[(Label, @cbor.CborValue)] = []
       let seen : Array[Label] = []
       for i = 0; i < pairs.length(); i = i + 1 {
@@ -101,6 +173,23 @@ pub fn Header::from_cbor(value : @cbor.CborValue) -> Header raise CoseError {
           Label::Int(4) => kid = Some(expect_bytes(item, "kid"))
           Label::Int(5) => iv = Some(expect_bytes(item, "IV"))
           Label::Int(6) => partial_iv = Some(expect_bytes(item, "partial IV"))
+          Label::Int(-1) => epk = Some(CoseKey::from_cbor(item))
+          Label::Int(-2) => static_key = Some(CoseKey::from_cbor(item))
+          Label::Int(-3) =>
+            static_kid = Some(expect_bytes(item, "static key id"))
+          Label::Int(-20) => salt = Some(expect_bytes(item, "salt"))
+          Label::Int(-21) =>
+            party_u_id = Some(expect_bytes(item, "PartyU identity"))
+          Label::Int(-22) =>
+            party_u_nonce = Some(party_nonce_from(item, "PartyU nonce"))
+          Label::Int(-23) =>
+            party_u_other = Some(expect_bytes(item, "PartyU other"))
+          Label::Int(-24) =>
+            party_v_id = Some(expect_bytes(item, "PartyV identity"))
+          Label::Int(-25) =>
+            party_v_nonce = Some(party_nonce_from(item, "PartyV nonce"))
+          Label::Int(-26) =>
+            party_v_other = Some(expect_bytes(item, "PartyV other"))
           _ => rest.push((label, item))
         }
       }
@@ -111,6 +200,16 @@ pub fn Header::from_cbor(value : @cbor.CborValue) -> Header raise CoseError {
         kid,
         iv,
         partial_iv,
+        salt,
+        party_u_id,
+        party_u_nonce,
+        party_u_other,
+        party_v_id,
+        party_v_nonce,
+        party_v_other,
+        epk,
+        static_key,
+        static_kid,
         rest,
       }
       header.check_crit()
@@ -166,6 +265,46 @@ pub fn Header::to_cbor(self : Header) -> @cbor.CborValue {
   }
   match self.partial_iv {
     Some(piv) => pairs.push((@cbor.Integer(6L), @cbor.Bytes(piv)))
+    None => ()
+  }
+  match self.epk {
+    Some(key) => pairs.push((@cbor.Integer(-1L), key.to_cbor()))
+    None => ()
+  }
+  match self.static_key {
+    Some(key) => pairs.push((@cbor.Integer(-2L), key.to_cbor()))
+    None => ()
+  }
+  match self.static_kid {
+    Some(kid) => pairs.push((@cbor.Integer(-3L), @cbor.Bytes(kid)))
+    None => ()
+  }
+  match self.salt {
+    Some(salt) => pairs.push((@cbor.Integer(-20L), @cbor.Bytes(salt)))
+    None => ()
+  }
+  match self.party_u_id {
+    Some(id) => pairs.push((@cbor.Integer(-21L), @cbor.Bytes(id)))
+    None => ()
+  }
+  match self.party_u_nonce {
+    Some(nonce) => pairs.push((@cbor.Integer(-22L), party_nonce_to_cbor(nonce)))
+    None => ()
+  }
+  match self.party_u_other {
+    Some(other) => pairs.push((@cbor.Integer(-23L), @cbor.Bytes(other)))
+    None => ()
+  }
+  match self.party_v_id {
+    Some(id) => pairs.push((@cbor.Integer(-24L), @cbor.Bytes(id)))
+    None => ()
+  }
+  match self.party_v_nonce {
+    Some(nonce) => pairs.push((@cbor.Integer(-25L), party_nonce_to_cbor(nonce)))
+    None => ()
+  }
+  match self.party_v_other {
+    Some(other) => pairs.push((@cbor.Integer(-26L), @cbor.Bytes(other)))
     None => ()
   }
   for i = 0; i < self.rest.length(); i = i + 1 {
@@ -241,6 +380,36 @@ fn occupied_labels(header : Header) -> Array[Label] {
   }
   if header.partial_iv is Some(_) {
     out.push(Label::Int(6))
+  }
+  if header.epk is Some(_) {
+    out.push(Label::Int(-1))
+  }
+  if header.static_key is Some(_) {
+    out.push(Label::Int(-2))
+  }
+  if header.static_kid is Some(_) {
+    out.push(Label::Int(-3))
+  }
+  if header.salt is Some(_) {
+    out.push(Label::Int(-20))
+  }
+  if header.party_u_id is Some(_) {
+    out.push(Label::Int(-21))
+  }
+  if header.party_u_nonce is Some(_) {
+    out.push(Label::Int(-22))
+  }
+  if header.party_u_other is Some(_) {
+    out.push(Label::Int(-23))
+  }
+  if header.party_v_id is Some(_) {
+    out.push(Label::Int(-24))
+  }
+  if header.party_v_nonce is Some(_) {
+    out.push(Label::Int(-25))
+  }
+  if header.party_v_other is Some(_) {
+    out.push(Label::Int(-26))
   }
   for i = 0; i < header.rest.length(); i = i + 1 {
     out.push(header.rest[i].0)

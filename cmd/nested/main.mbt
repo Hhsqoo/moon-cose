@@ -21,9 +21,11 @@ fn layer(
   nested : Array[@cose.RecipientInput],
 ) -> @cose.RecipientInput {
   {
+    prot: @cose.Header::empty(),
     unprotected: { ..@cose.Header::with_alg(alg), kid: secret.kid(), },
     key: secret,
     recipients: nested,
+    agreement: None,
   }
 }
 
@@ -54,12 +56,14 @@ fn main {
         ]),
         layer(@cose.A128KW, branch_kek, [
           {
+            prot: @cose.Header::empty(),
             unprotected: {
               ..@cose.Header::with_alg(@cose.Direct),
               kid: branch.kid(),
             },
             key: branch,
             recipients: [],
+            agreement: None,
           },
         ]),
       ],

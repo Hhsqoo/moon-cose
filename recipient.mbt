@@ -28,9 +28,12 @@ pub extend Recipient with Eq::{not_equal}
 /// the KEK that wraps the parent key; `recipients` wrap that KEK and cannot
 /// be empty. `direct` cannot have nested recipients.
 pub(all) struct RecipientInput {
+  prot : Header
   unprotected : Header
   key : CoseKey
   recipients : Array[RecipientInput]
+  /// Sender private key. Ephemeral for ECDH-ES, static for ECDH-SS.
+  agreement : CoseKey?
 }
 
 ///|
@@ -70,7 +73,10 @@ fn note_recipient(nodes : Array[Int32]) -> Unit raise CoseError {
 
 ///|
 fn is_direct_alg(alg : CoseAlg) -> Bool {
-  alg.normalize() == CoseAlg::Direct
+  match alg.normalize() {
+    CoseAlg::Direct => true
+    other => is_hkdf_direct(other) || is_ecdh_direct(other)
+  }
 }
 
 ///|
@@ -101,6 +107,36 @@ fn header_is_empty(header : Header) -> Bool {
   if header.partial_iv is Some(_) {
     return false
   }
+  if header.salt is Some(_) {
+    return false
+  }
+  if header.party_u_id is Some(_) {
+    return false
+  }
+  if header.party_u_nonce is Some(_) {
+    return false
+  }
+  if header.party_u_other is Some(_) {
+    return false
+  }
+  if header.party_v_id is Some(_) {
+    return false
+  }
+  if header.party_v_nonce is Some(_) {
+    return false
+  }
+  if header.party_v_other is Some(_) {
+    return false
+  }
+  if header.epk is Some(_) {
+    return false
+  }
+  if header.static_key is Some(_) {
+    return false
+  }
+  if header.static_kid is Some(_) {
+    return false
+  }
   header.rest.length() == 0
 }
 
@@ -113,7 +149,8 @@ fn require_empty_protected(
   // RFC 9052 §5.4 / §8.5.1 / §8.5.2 and RFC 9053 §6.1.1 / §6.2.1
   // require the map itself to be empty for direct and AES-KW.
   // The received bstr is kept either way.
-  if (is_direct_alg(alg) || is_kw_alg(alg)) &&
+  let bare_direct = alg.normalize() == CoseAlg::Direct
+  if (bare_direct || is_kw_alg(alg)) &&
     !header_is_empty(recipient.protected_header.header) {
     raise BadStructure("direct and AES Key Wrap protected map must be empty")
   }
@@ -166,6 +203,7 @@ fn input_alg(input : RecipientInput) -> CoseAlg raise CoseError {
 fn seal_recipient(
   input : RecipientInput,
   parent_key : Bytes,
+  parent_alg : CoseAlg,
   depth : Int32,
   nodes : Array[Int32],
 ) -> Recipient raise CoseError {
@@ -175,11 +213,13 @@ fn seal_recipient(
   note_recipient(nodes)
   let alg = input_alg(input)
   check_key_alg(input.key.algorithm(), alg)
-  let protected_header = Protected::from_header(Header::empty())
+  let protected_header = Protected::from_header(input.prot)
   reject_shared_header_labels(protected_header.header, input.unprotected)
   if input.recipients.length() > 0 {
-    if is_direct_alg(alg) {
-      raise BadStructure("direct recipient cannot have nested recipients")
+    if is_direct_alg(alg) || is_ecdh_wrap(alg) {
+      raise BadStructure(
+        "this recipient algorithm cannot have nested recipients",
+      )
     }
     if !is_kw_alg(alg) {
       raise UnsupportedAlg(alg.name())
@@ -193,7 +233,9 @@ fn seal_recipient(
     let kek = symmetric_key(input.key)
     let nested : Array[Recipient] = []
     for i = 0; i < input.recipients.length(); i = i + 1 {
-      nested.push(seal_recipient(input.recipients[i], kek, depth + 1, nodes))
+      nested.push(
+        seal_recipient(input.recipients[i], kek, alg, depth + 1, nodes),
+      )
     }
     {
       protected_header,
@@ -201,7 +243,7 @@ fn seal_recipient(
       ciphertext: Some(kw_wrap(alg, kek, parent_key)),
       recipients: nested,
     }
-  } else if is_direct_alg(alg) {
+  } else if alg.normalize() == CoseAlg::Direct {
     if !bytes_eq(symmetric_key(input.key), parent_key) {
       raise BadStructure("direct recipient key is not the next layer key")
     }
@@ -219,8 +261,95 @@ fn seal_recipient(
       ciphertext: Some(kw_wrap(alg, symmetric_key(input.key), parent_key)),
       recipients: [],
     }
+  } else if is_hkdf_direct(alg) || is_ecdh_direct(alg) || is_ecdh_wrap(alg) {
+    seal_kdf_recipient(input, alg, protected_header, parent_key, parent_alg)
   } else {
     raise UnsupportedAlg(alg.name())
+  }
+}
+
+///|
+fn seal_kdf_recipient(
+  input : RecipientInput,
+  alg : CoseAlg,
+  protected_header : Protected,
+  parent_key : Bytes,
+  parent_alg : CoseAlg,
+) -> Recipient raise CoseError {
+  let static_agreement = !is_ephemeral(alg)
+  if is_hkdf_direct(alg) || (static_agreement && !is_hkdf_direct(alg)) {
+    require_kdf_uniqueness(protected_header.header, input.unprotected)
+  }
+  let mut unprot = input.unprotected
+  let ikm = if is_hkdf_direct(alg) {
+    derive_key_ops(input.key, true)
+    symmetric_key(input.key)
+  } else {
+    let agreement = match input.agreement {
+      Some(key) => key
+      None => raise BadStructure("ECDH sender private key is missing")
+    }
+    check_key_alg(agreement.algorithm(), alg)
+    derive_key_ops(agreement, true)
+    derive_key_ops(input.key, false)
+    let shared = ecdh_shared(agreement, input.key)
+    let public_key = ecdh_public_key(agreement)
+    if is_ephemeral(alg) {
+      match prefer_key(protected_header.header.epk, unprot.epk) {
+        Some(existing) =>
+          if !keys_equal_public(existing, public_key) {
+            raise BadStructure("ephemeral key does not match the sender scalar")
+          }
+        None => unprot = { ..unprot, epk: Some(public_key), }
+      }
+    } else {
+      match prefer_key(protected_header.header.static_key, unprot.static_key) {
+        Some(existing) =>
+          if !keys_equal_public(existing, public_key) {
+            raise BadStructure("static key does not match the sender scalar")
+          }
+        None => unprot = { ..unprot, static_key: Some(public_key), }
+      }
+    }
+    shared
+  }
+  let context_alg = if is_ecdh_wrap(alg) {
+    ecdh_wrap_alg(alg)
+  } else {
+    parent_alg
+  }
+  let key_len = if is_ecdh_wrap(alg) {
+    ecdh_wrap_len(alg)
+  } else {
+    material_len(parent_alg)
+  }
+  let derived = kdf_material(
+    alg,
+    protected_header.header,
+    unprot,
+    protected_header.raw,
+    ikm,
+    context_alg,
+    key_len,
+    None,
+    None,
+  )
+  if is_ecdh_wrap(alg) {
+    {
+      protected_header,
+      unprotected: unprot,
+      ciphertext: Some(kw_wrap(context_alg, derived, parent_key)),
+      recipients: [],
+    }
+  } else if bytes_eq(derived, parent_key) {
+    {
+      protected_header,
+      unprotected: unprot,
+      ciphertext: Some(bytes_empty()),
+      recipients: [],
+    }
+  } else {
+    raise BadStructure("derived key does not match the next layer key")
   }
 }
 
@@ -228,6 +357,7 @@ fn seal_recipient(
 fn seal_recipients(
   inputs : Array[RecipientInput],
   parent_key : Bytes,
+  parent_alg : CoseAlg,
 ) -> Array[Recipient] raise CoseError {
   if inputs.length() == 0 {
     raise BadStructure("COSE message needs at least one recipient")
@@ -240,7 +370,7 @@ fn seal_recipients(
   let nodes = [0]
   let built : Array[Recipient] = []
   for i = 0; i < inputs.length(); i = i + 1 {
-    built.push(seal_recipient(inputs[i], parent_key, 1, nodes))
+    built.push(seal_recipient(inputs[i], parent_key, parent_alg, 1, nodes))
   }
   built
 }
@@ -384,6 +514,7 @@ fn collect_layer(
   matched : Array[Int32],
   errors : Array[CoseError],
   nodes : Array[Int32],
+  parent_alg : CoseAlg?,
 ) -> Unit raise CoseError {
   if depth > recipient_max_depth {
     raise BadStructure("recipient nesting is too deep")
@@ -399,7 +530,15 @@ fn collect_layer(
   }
   reject_mixed_recipient_modes(algs)
   for i = 0; i < recipients.length(); i = i + 1 {
-    collect_recipient(recipients[i], keys, depth, found, matched, nodes) catch {
+    collect_recipient(
+      recipients[i],
+      keys,
+      depth,
+      found,
+      matched,
+      nodes,
+      parent_alg,
+    ) catch {
       err => remember_error(errors, err)
     }
   }
@@ -413,6 +552,7 @@ fn collect_recipient(
   found : Array[Bytes],
   matched : Array[Int32],
   nodes : Array[Int32],
+  parent_alg : CoseAlg?,
 ) -> Unit raise CoseError {
   note_recipient(nodes)
   let alg = resolve_alg(
@@ -439,6 +579,7 @@ fn collect_recipient(
       child_matched,
       child_errors,
       nodes,
+      Some(alg),
     )
     if child_matched[0] != 0 {
       matched[0] = 1
@@ -461,7 +602,7 @@ fn collect_recipient(
     if !opened {
       raise DecryptionFailed
     }
-  } else if is_direct_alg(alg) {
+  } else if alg.normalize() == CoseAlg::Direct {
     let mut saw = false
     let mut opened = false
     let mut failed : CoseError = DecryptionFailed
@@ -510,8 +651,176 @@ fn collect_recipient(
     if !opened {
       raise failed
     }
+  } else if is_hkdf_direct(alg) || is_ecdh_direct(alg) || is_ecdh_wrap(alg) {
+    open_kdf_recipient(recipient, alg, keys, parent_alg, found, matched)
   } else {
     raise UnsupportedAlg(alg.name())
+  }
+}
+
+///|
+fn sender_public(
+  recipient : Recipient,
+  alg : CoseAlg,
+  keys : Array[CoseKey],
+) -> CoseKey raise CoseError {
+  if is_ephemeral(alg) {
+    match
+      prefer_key(
+        recipient.protected_header.header.epk,
+        recipient.unprotected.epk,
+      ) {
+      Some(key) => key
+      None => raise BadStructure("ECDH-ES ephemeral key is missing")
+    }
+  } else {
+    match
+      prefer_key(
+        recipient.protected_header.header.static_key,
+        recipient.unprotected.static_key,
+      ) {
+      Some(key) => key
+      None => {
+        let kid = prefer_bytes(
+          recipient.protected_header.header.static_kid,
+          recipient.unprotected.static_kid,
+        )
+        match kid {
+          None => raise BadStructure("ECDH-SS static key is missing")
+          Some(want) => {
+            for i = 0; i < keys.length(); i = i + 1 {
+              match keys[i].kid() {
+                Some(have) => if bytes_eq(have, want) { return keys[i] }
+                None => ()
+              }
+            }
+            raise BadStructure("ECDH-SS static key is missing")
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+fn push_derived(
+  alg : CoseAlg,
+  recipient : Recipient,
+  ikm : Bytes,
+  parent_alg : CoseAlg?,
+  found : Array[Bytes],
+) -> Unit raise CoseError {
+  let context_alg = if is_ecdh_wrap(alg) {
+    ecdh_wrap_alg(alg)
+  } else {
+    match parent_alg {
+      Some(value) => value
+      None => raise BadStructure("missing alg header")
+    }
+  }
+  let key_len = if is_ecdh_wrap(alg) {
+    ecdh_wrap_len(alg)
+  } else {
+    match parent_alg {
+      Some(value) => material_len(value)
+      None => raise BadStructure("missing alg header")
+    }
+  }
+  let derived = kdf_material(
+    alg,
+    recipient.protected_header.header,
+    recipient.unprotected,
+    recipient.protected_header.raw,
+    ikm,
+    context_alg,
+    key_len,
+    None,
+    None,
+  )
+  if is_ecdh_wrap(alg) {
+    found.push(unwrap_kw(context_alg, derived, recipient.ciphertext))
+  } else {
+    if !is_direct_alg(alg) {
+      raise UnsupportedAlg(alg.name())
+    }
+    match recipient.ciphertext {
+      Some(raw) =>
+        if raw.length() != 0 {
+          raise BadStructure("direct recipient ciphertext must be empty")
+        }
+      None => raise BadStructure("direct recipient ciphertext must be h''")
+    }
+    found.push(derived)
+  }
+}
+
+///|
+fn open_kdf_recipient(
+  recipient : Recipient,
+  alg : CoseAlg,
+  keys : Array[CoseKey],
+  parent_alg : CoseAlg?,
+  found : Array[Bytes],
+  matched : Array[Int32],
+) -> Unit raise CoseError {
+  if is_hkdf_direct(alg) || !is_ephemeral(alg) {
+    require_kdf_uniqueness(
+      recipient.protected_header.header,
+      recipient.unprotected,
+    )
+  }
+  if is_hkdf_direct(alg) {
+    let mut saw = false
+    let mut opened = false
+    let mut failed : CoseError = DecryptionFailed
+    for i = 0; i < keys.length(); i = i + 1 {
+      if !kid_matches(keys[i], recipient) {
+        continue
+      }
+      saw = true
+      matched[0] = 1
+      try {
+        check_key_alg(keys[i].algorithm(), alg)
+        derive_key_ops(keys[i], true)
+        push_derived(alg, recipient, symmetric_key(keys[i]), parent_alg, found)
+        opened = true
+      } catch {
+        err => failed = err
+      }
+    }
+    if !saw {
+      raise BadStructure("no recipient matched the key")
+    }
+    if !opened {
+      raise failed
+    }
+  } else {
+    let peer = sender_public(recipient, alg, keys)
+    let mut saw = false
+    let mut opened = false
+    let mut failed : CoseError = DecryptionFailed
+    for i = 0; i < keys.length(); i = i + 1 {
+      if !kid_matches(keys[i], recipient) {
+        continue
+      }
+      saw = true
+      matched[0] = 1
+      try {
+        check_key_alg(keys[i].algorithm(), alg)
+        derive_key_ops(keys[i], true)
+        let shared = ecdh_shared(keys[i], peer)
+        push_derived(alg, recipient, shared, parent_alg, found)
+        opened = true
+      } catch {
+        err => failed = err
+      }
+    }
+    if !saw {
+      raise BadStructure("no recipient matched the key")
+    }
+    if !opened {
+      raise failed
+    }
   }
 }
 
@@ -519,6 +828,7 @@ fn collect_recipient(
 fn content_keys(
   recipients : Array[Recipient],
   keys : Array[CoseKey],
+  parent_alg : CoseAlg?,
 ) -> Array[Bytes] raise CoseError {
   if keys.length() == 0 {
     raise BadStructure("no recipient key")
@@ -526,7 +836,7 @@ fn content_keys(
   let found : Array[Bytes] = []
   let matched = [0]
   let errors : Array[CoseError] = []
-  collect_layer(recipients, keys, 1, found, matched, errors, [0])
+  collect_layer(recipients, keys, 1, found, matched, errors, [0], parent_alg)
   if found.length() == 0 {
     if errors.length() != 0 {
       raise errors[0]

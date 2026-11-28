@@ -70,7 +70,7 @@ pub fn Encrypt::encrypt(
   let prot = Protected::from_header(protected_header)
   let alg = resolve_alg(prot.header, unprotected)
   let iv = resolve_iv(alg, prot.header, unprotected, None)
-  let built = seal_recipients(recipients, cek)
+  let built = seal_recipients(recipients, cek, alg)
   let aad = enc_structure("Encrypt", prot.raw, external_aad)
   {
     tagged,
@@ -101,8 +101,17 @@ pub fn Encrypt::decrypt_with(
   external_aad : Bytes,
   keys : Array[CoseKey],
 ) -> Bytes raise CoseError {
-  let candidates = content_keys(self.recipients, keys)
-  let alg = resolve_alg(self.protected_header.header, self.unprotected)
+  let mut parent : CoseAlg? = None
+  try {
+    parent = Some(resolve_alg(self.protected_header.header, self.unprotected))
+  } catch {
+    _ => ()
+  }
+  let candidates = content_keys(self.recipients, keys, parent)
+  let alg = match parent {
+    Some(value) => value
+    None => resolve_alg(self.protected_header.header, self.unprotected)
+  }
   let mut last : CoseError = DecryptionFailed
   for i = 0; i < candidates.length(); i = i + 1 {
     let cek = candidates[i]

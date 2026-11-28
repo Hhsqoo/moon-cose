@@ -454,6 +454,19 @@ fn ccm_tag_len(alg : CoseAlg) -> Int32 {
 }
 
 ///|
+fn material_len(alg : CoseAlg) -> Int32 raise CoseError {
+  match alg.normalize() {
+    CoseAlg::HMAC_256_64 | CoseAlg::HMAC_256_256 => 32
+    CoseAlg::HMAC_384_384 => 48
+    CoseAlg::HMAC_512_512 => 64
+    CoseAlg::AesMac128_64 | CoseAlg::AesMac128_128 | CoseAlg::A128KW => 16
+    CoseAlg::A192KW => 24
+    CoseAlg::AesMac256_64 | CoseAlg::AesMac256_128 | CoseAlg::A256KW => 32
+    other => content_key_len(other)
+  }
+}
+
+///|
 fn content_key_len(alg : CoseAlg) -> Int32 raise CoseError {
   match alg.normalize() {
     CoseAlg::A128GCM

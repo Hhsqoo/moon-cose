@@ -69,7 +69,7 @@ pub fn Mac::mac(
     unprotected,
     payload,
     tag: mac_with(alg, CoseKey::Sym(SymKey::new(mac_key)), tbs),
-    recipients: seal_recipients(recipients, mac_key),
+    recipients: seal_recipients(recipients, mac_key, alg),
   }
 }
 
@@ -91,8 +91,17 @@ pub fn Mac::verify_with(
   external_aad : Bytes,
   keys : Array[CoseKey],
 ) -> Unit raise CoseError {
-  let candidates = content_keys(self.recipients, keys)
-  let alg = resolve_alg(self.protected_header.header, self.unprotected)
+  let mut parent : CoseAlg? = None
+  try {
+    parent = Some(resolve_alg(self.protected_header.header, self.unprotected))
+  } catch {
+    _ => ()
+  }
+  let candidates = content_keys(self.recipients, keys, parent)
+  let alg = match parent {
+    Some(value) => value
+    None => resolve_alg(self.protected_header.header, self.unprotected)
+  }
   let tbs = mac_structure(
     "MAC",
     self.protected_header.raw,

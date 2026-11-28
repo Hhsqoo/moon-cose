@@ -29,18 +29,22 @@ fn kw_in(
   nested : Array[@cose.RecipientInput],
 ) -> @cose.RecipientInput {
   {
+    prot: @cose.Header::empty(),
     unprotected: { ..@cose.Header::with_alg(alg), kid: key.kid(), },
     key,
     recipients: nested,
+    agreement: None,
   }
 }
 
 ///|
 fn direct_in(key : @cose.CoseKey) -> @cose.RecipientInput {
   {
+    prot: @cose.Header::empty(),
     unprotected: { ..@cose.Header::with_alg(@cose.Direct), kid: key.kid(), },
     key,
     recipients: [],
+    agreement: None,
   }
 }
 
@@ -277,9 +281,11 @@ test "nested recipient limits and illegal combinations are rejected" {
         hex("00112233445566778899aabbccddeeff"),
         [
           {
+            prot: @cose.Header::empty(),
             unprotected: @cose.Header::with_alg(@cose.Direct),
             key: symk("00112233445566778899aabbccddeeff", "", @cose.Direct),
             recipients: [direct_in(leaf_k3())],
+            agreement: None,
           },
         ],
       ),

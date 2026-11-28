@@ -18,9 +18,23 @@ pub(all) enum CoseAlg {
   A256GCM
   ChaCha20Poly1305
   Direct
+  DirectHkdfSha256
+  DirectHkdfSha512
+  DirectHkdfAes128
+  DirectHkdfAes256
   A128KW
   A192KW
   A256KW
+  EcdhEsHkdf256
+  EcdhEsHkdf512
+  EcdhSsHkdf256
+  EcdhSsHkdf512
+  EcdhEsA128Kw
+  EcdhEsA192Kw
+  EcdhEsA256Kw
+  EcdhSsA128Kw
+  EcdhSsA192Kw
+  EcdhSsA256Kw
   AesCcm16_64_128
   AesCcm16_64_256
   AesCcm64_64_128
@@ -70,9 +84,31 @@ pub fn CoseAlg::normalize(self : CoseAlg) -> CoseAlg {
     | CoseAlg::Text("ChaCha20/Poly1305")
     | CoseAlg::Text("ChaCha-Poly1305") => CoseAlg::ChaCha20Poly1305
     CoseAlg::Int(-6) | CoseAlg::Text("direct") => CoseAlg::Direct
+    CoseAlg::Int(-10) | CoseAlg::Text("direct+HKDF-SHA-256") =>
+      CoseAlg::DirectHkdfSha256
+    CoseAlg::Int(-11) | CoseAlg::Text("direct+HKDF-SHA-512") =>
+      CoseAlg::DirectHkdfSha512
+    CoseAlg::Int(-12) | CoseAlg::Text("direct+HKDF-AES-128") =>
+      CoseAlg::DirectHkdfAes128
+    CoseAlg::Int(-13) | CoseAlg::Text("direct+HKDF-AES-256") =>
+      CoseAlg::DirectHkdfAes256
     CoseAlg::Int(-3) | CoseAlg::Text("A128KW") => CoseAlg::A128KW
     CoseAlg::Int(-4) | CoseAlg::Text("A192KW") => CoseAlg::A192KW
     CoseAlg::Int(-5) | CoseAlg::Text("A256KW") => CoseAlg::A256KW
+    CoseAlg::Int(-25) | CoseAlg::Text("ECDH-ES+HKDF-256") =>
+      CoseAlg::EcdhEsHkdf256
+    CoseAlg::Int(-26) | CoseAlg::Text("ECDH-ES+HKDF-512") =>
+      CoseAlg::EcdhEsHkdf512
+    CoseAlg::Int(-27) | CoseAlg::Text("ECDH-SS+HKDF-256") =>
+      CoseAlg::EcdhSsHkdf256
+    CoseAlg::Int(-28) | CoseAlg::Text("ECDH-SS+HKDF-512") =>
+      CoseAlg::EcdhSsHkdf512
+    CoseAlg::Int(-29) | CoseAlg::Text("ECDH-ES+A128KW") => CoseAlg::EcdhEsA128Kw
+    CoseAlg::Int(-30) | CoseAlg::Text("ECDH-ES+A192KW") => CoseAlg::EcdhEsA192Kw
+    CoseAlg::Int(-31) | CoseAlg::Text("ECDH-ES+A256KW") => CoseAlg::EcdhEsA256Kw
+    CoseAlg::Int(-32) | CoseAlg::Text("ECDH-SS+A128KW") => CoseAlg::EcdhSsA128Kw
+    CoseAlg::Int(-33) | CoseAlg::Text("ECDH-SS+A192KW") => CoseAlg::EcdhSsA192Kw
+    CoseAlg::Int(-34) | CoseAlg::Text("ECDH-SS+A256KW") => CoseAlg::EcdhSsA256Kw
     CoseAlg::Int(10)
     | CoseAlg::Text("AES-CCM-16-64-128")
     | CoseAlg::Text("AES-CCM-16-128/64") => CoseAlg::AesCcm16_64_128
@@ -120,9 +156,23 @@ pub fn CoseAlg::to_cbor(self : CoseAlg) -> @cbor.CborValue {
     CoseAlg::A256GCM => @cbor.Integer(3L)
     CoseAlg::ChaCha20Poly1305 => @cbor.Integer(24L)
     CoseAlg::Direct => @cbor.Integer(-6L)
+    CoseAlg::DirectHkdfSha256 => @cbor.Integer(-10L)
+    CoseAlg::DirectHkdfSha512 => @cbor.Integer(-11L)
+    CoseAlg::DirectHkdfAes128 => @cbor.Integer(-12L)
+    CoseAlg::DirectHkdfAes256 => @cbor.Integer(-13L)
     CoseAlg::A128KW => @cbor.Integer(-3L)
     CoseAlg::A192KW => @cbor.Integer(-4L)
     CoseAlg::A256KW => @cbor.Integer(-5L)
+    CoseAlg::EcdhEsHkdf256 => @cbor.Integer(-25L)
+    CoseAlg::EcdhEsHkdf512 => @cbor.Integer(-26L)
+    CoseAlg::EcdhSsHkdf256 => @cbor.Integer(-27L)
+    CoseAlg::EcdhSsHkdf512 => @cbor.Integer(-28L)
+    CoseAlg::EcdhEsA128Kw => @cbor.Integer(-29L)
+    CoseAlg::EcdhEsA192Kw => @cbor.Integer(-30L)
+    CoseAlg::EcdhEsA256Kw => @cbor.Integer(-31L)
+    CoseAlg::EcdhSsA128Kw => @cbor.Integer(-32L)
+    CoseAlg::EcdhSsA192Kw => @cbor.Integer(-33L)
+    CoseAlg::EcdhSsA256Kw => @cbor.Integer(-34L)
     CoseAlg::AesCcm16_64_128 => @cbor.Integer(10L)
     CoseAlg::AesCcm16_64_256 => @cbor.Integer(11L)
     CoseAlg::AesCcm64_64_128 => @cbor.Integer(12L)
@@ -171,9 +221,23 @@ pub fn CoseAlg::name(self : CoseAlg) -> String {
     CoseAlg::A256GCM => "A256GCM"
     CoseAlg::ChaCha20Poly1305 => "ChaCha20/Poly1305"
     CoseAlg::Direct => "direct"
+    CoseAlg::DirectHkdfSha256 => "direct+HKDF-SHA-256"
+    CoseAlg::DirectHkdfSha512 => "direct+HKDF-SHA-512"
+    CoseAlg::DirectHkdfAes128 => "direct+HKDF-AES-128"
+    CoseAlg::DirectHkdfAes256 => "direct+HKDF-AES-256"
     CoseAlg::A128KW => "A128KW"
     CoseAlg::A192KW => "A192KW"
     CoseAlg::A256KW => "A256KW"
+    CoseAlg::EcdhEsHkdf256 => "ECDH-ES+HKDF-256"
+    CoseAlg::EcdhEsHkdf512 => "ECDH-ES+HKDF-512"
+    CoseAlg::EcdhSsHkdf256 => "ECDH-SS+HKDF-256"
+    CoseAlg::EcdhSsHkdf512 => "ECDH-SS+HKDF-512"
+    CoseAlg::EcdhEsA128Kw => "ECDH-ES+A128KW"
+    CoseAlg::EcdhEsA192Kw => "ECDH-ES+A192KW"
+    CoseAlg::EcdhEsA256Kw => "ECDH-ES+A256KW"
+    CoseAlg::EcdhSsA128Kw => "ECDH-SS+A128KW"
+    CoseAlg::EcdhSsA192Kw => "ECDH-SS+A192KW"
+    CoseAlg::EcdhSsA256Kw => "ECDH-SS+A256KW"
     CoseAlg::AesCcm16_64_128 => "AES-CCM-16-128/64"
     CoseAlg::AesCcm16_64_256 => "AES-CCM-16-256/64"
     CoseAlg::AesCcm64_64_128 => "AES-CCM-64-128/64"
@@ -230,8 +294,23 @@ pub fn Label::from_cbor(value : @cbor.CborValue) -> Label raise CoseError {
 ///|
 fn label_is_known(label : Label) -> Bool {
   match label {
-    Label::Int(n) => n >= 1 && n <= 6
-    Label::Text(_) => false
+    Label::Int(1)
+    | Label::Int(2)
+    | Label::Int(3)
+    | Label::Int(4)
+    | Label::Int(5)
+    | Label::Int(6)
+    | Label::Int(-1)
+    | Label::Int(-2)
+    | Label::Int(-3)
+    | Label::Int(-20)
+    | Label::Int(-21)
+    | Label::Int(-22)
+    | Label::Int(-23)
+    | Label::Int(-24)
+    | Label::Int(-25)
+    | Label::Int(-26) => true
+    Label::Int(_) | Label::Text(_) => false
   }
 }
 

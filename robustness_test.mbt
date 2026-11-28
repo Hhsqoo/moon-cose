@@ -144,12 +144,14 @@ fn sample_encrypt() -> @cose.Encrypt raise @cose.CoseError {
     hex("849b57219dae48de646d07dbb533566e"),
     [
       {
+        prot: @cose.Header::empty(),
         unprotected: {
           ..@cose.Header::with_alg(@cose.A128KW),
           kid: Some(hex("01")),
         },
         key,
         recipients: [],
+        agreement: None,
       },
     ],
   )

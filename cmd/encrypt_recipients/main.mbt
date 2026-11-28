@@ -21,9 +21,11 @@ fn recipient(key : @cose.CoseKey) -> @cose.RecipientInput {
     None => abort("recipient key has no kid")
   }
   {
+    prot: @cose.Header::empty(),
     unprotected: { ..@cose.Header::with_alg(@cose.A128KW), kid: Some(kid), },
     key,
     recipients: [],
+    agreement: None,
   }
 }
 
