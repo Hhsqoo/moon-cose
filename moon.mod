@@ -1,6 +1,6 @@
 name = "Hhsqoo/cose"
 
-version = "0.1.0"
+version = "0.2.0"
 
 readme = "README.md"
 
@@ -18,12 +18,16 @@ keywords = [
   "hmac",
   "aes-gcm",
   "aes-ccm",
+  "aes-cbc-mac",
   "chacha20",
+  "hkdf",
+  "ecdh",
+  "rsa",
 ]
 
 preferred_target = "native"
 
-description = "COSE signing and encryption: Sign, Sign1, Mac, Mac0, Encrypt, Encrypt0, and COSE_Key"
+description = "COSE signing and encryption: Sign, Sign1, Mac, Mac0, Encrypt, Encrypt0, COSE_Key, HKDF, and X25519/X448 ECDH"
 
 import {
   "2515050242/cbor@0.1.2",

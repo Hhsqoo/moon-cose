@@ -1,10 +1,9 @@
 ///|
 /// 1024-bit RSA, e = 65537. Ciphertext is cryptography 41.0.7
 /// RSAES-OAEP with SHA-256, MGF1-SHA-256, and an empty label.
-/// `seed_ct` is the same CEK encrypted with seed 0..31 by an independent
-/// OAEP implementation in scripts/kdf_oracle.py's companion notes; the
-/// bytes below were produced by that construction and checked against
-/// mooncry.
+/// `seed_ct` is the same CEK encrypted with seed 0..31 by a separate
+/// SHA-256 / MGF1 OAEP implementation (hashlib and modular exponentiation).
+/// `rsa_ct` was produced by cryptography 41.0.7 with its own seed.
 let rsa_n : String = "993558cb58f2d2a2c9d81de556ce7544e55acce60d85cf8eb9c9ab41e75b9b76d083b128e78e43b2614a79969f9d560eb4c998abf608f62683d432500a51aa544c355a26d9ed8ef975529918b8474d8773b384b53db41801f1a5e2d20cac02a108eeefab3793030fca8fe0701b611961152f95bbddfa98cae3d4465aa89748c9"
 
 ///|

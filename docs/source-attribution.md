@@ -23,13 +23,16 @@
 - 包：`cc06b/mooncry@0.95.0`
 - 仓库：https://github.com/cc06b/mooncry
 - 许可证：Apache-2.0
-- 用途：Ed25519、ECDSA P-256（SHA-256，原始 `r || s`）、HMAC-SHA-256/384/512、AES-GCM、AES-KW、AES-CCM、ChaCha20-Poly1305、HKDF-SHA-256（尚未接到 COSE KDF）。
+- 用途：Ed25519、Ed448（空 context 的 pure Ed448）、ECDSA P-256（SHA-256，原始 `r || s`）、HMAC-SHA-256/384/512、HKDF-SHA-256/512、AES-GCM、AES-KW、AES-CCM、AES-CBC（只取首个密文块来做 AES-CBC-MAC）、X25519、X448、RSAES-OAEP、ChaCha20-Poly1305。
 - 本仓库没有重写这些原语。接入前用下列向量核对过 0.95.0：
-  - RFC 8032 Ed25519 测试 1 和测试 2
+  - RFC 8032 Ed25519 测试 1 和测试 2，以及 Ed448 空消息测试
   - RFC 4231 HMAC-SHA-256 用例 1 和 2，以及 HMAC-SHA-384 / HMAC-SHA-512 用例 1（与 Python hashlib 一致）
   - RFC 6979 A.2.5 ECDSA P-256 + SHA-256
+  - RFC 5869 HKDF-SHA-256 测试用例 1
+  - RFC 7748 X25519 6.1 的共享秘密
   - NIST SP 800-38D AES-128-GCM，以及一组 AES-256-GCM
-- 没有公开的 P-384 / P-521 ECDSA，也没有单独的 P-256 ECDH。因此 ES384、ES512 和 ECDH-ES + HKDF-256 未实现，而不是用错误的曲线冒充。
+  - Python `cryptography` 41.0.7 的 HKDF、X25519、X448、AES-CBC 和 RSAES-OAEP SHA-256
+- 没有公开的 P-384 / P-521 ECDSA，也没有单独的 P-256 / P-384 / P-521 ECDH。因此 ES384、ES512 和 NIST 曲线上的 ECDH 未实现。X25519 与 X448 使用公开的 RFC 7748 接口。
 - `aes_gcm_*` 与 ChaCha20-Poly1305 只接受 12 字节 nonce。AES-CCM 的 nonce 长度按 RFC 9053：`AES-CCM-16-*` 为 13 字节，`AES-CCM-64-*` 为 7 字节。partial IV 与密钥的 Base IV 按右对齐异或。
 
 ## cose-wg/Examples

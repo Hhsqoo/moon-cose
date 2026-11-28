@@ -16,9 +16,11 @@ lengths that RFC 8949 allows.
 
 This product depends on cc06b/mooncry 0.95.0
 (https://github.com/cc06b/mooncry), licensed under the Apache License 2.0.
-Ed25519, ECDSA P-256, HMAC-SHA-256/384/512, AES-GCM, AES-KW, AES-CCM, and
-ChaCha20-Poly1305 are called from that library. P-384, P-521, and ECDH are
-not exposed by that version and are not reimplemented here.
+Ed25519, Ed448, ECDSA P-256, HMAC-SHA-256/384/512, HKDF-SHA-256/512,
+AES-GCM, AES-KW, AES-CCM, AES-CBC (used for AES-CBC-MAC), X25519, X448,
+RSAES-OAEP, and ChaCha20-Poly1305 are called from that library.
+P-384 and P-521 ECDSA, and NIST-curve ECDH, are not exposed by that
+version and are not reimplemented here.
 
 Test vectors under testdata/cose-wg/ are from cose-wg/Examples
 (https://github.com/cose-wg/Examples), dedicated to the public domain under
