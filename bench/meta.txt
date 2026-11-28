@@ -1,0 +1,9 @@
+date: 2026-11-28T02:42:34Z
+os: Linux 6.12.113+ x86_64
+source_commit: 0c2667d57fd3a223e2e3e4816a1d22777da06482
+source_commit_subject: Alias the benchmark clock import.
+moon 0.1.20261029 (ee2274c 2026-10-29) ~/.moon/bin/moon
+moonc v0.10.19+97801ee1b (2026-10-30) ~/.moon/bin/moonc
+moonrun 0.1.20261029 (ee2274c 2026-10-29) ~/.moon/bin/moonrun
+
+Feature flags enabled: rr_moon_mod,rr_moon_pkg
