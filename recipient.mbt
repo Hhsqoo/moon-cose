@@ -284,10 +284,45 @@ fn reject_mixed_recipient_modes(algs : Array[CoseAlg]) -> Unit raise CoseError {
 
 ///|
 fn input_alg(input : RecipientInput) -> CoseAlg raise CoseError {
-  match input.unprotected.alg {
-    Some(value) => value.normalize()
-    None => raise BadStructure("recipient alg is missing")
+  // Alg may be protected or unprotected (RFC 9052 §3). Direct and AES-KW
+  // still require an empty protected map, so their alg stays unprotected.
+  resolve_alg(input.prot, input.unprotected)
+}
+
+///|
+/// Base IV for a content key carried by a direct recipient.
+/// Key wrap and HKDF keys are not the content key, so their Base IV is ignored.
+fn base_iv_for_direct_cek(
+  inputs : Array[RecipientInput],
+  cek : Bytes,
+) -> Bytes? raise CoseError {
+  let mut found : Bytes? = None
+  for i = 0; i < inputs.length(); i = i + 1 {
+    let input = inputs[i]
+    if input_alg(input).normalize() != CoseAlg::Direct {
+      continue
+    }
+    match input.key {
+      CoseKey::Sym(sym) =>
+        if bytes_eq(sym.k, cek) {
+          match sym.base_iv {
+            None => ()
+            Some(iv) =>
+              match found {
+                None => found = Some(iv)
+                Some(prev) =>
+                  if !bytes_eq(prev, iv) {
+                    raise BadStructure(
+                      "direct recipients do not agree on Base IV",
+                    )
+                  }
+              }
+          }
+        }
+      _ => ()
+    }
   }
+  found
 }
 
 ///|

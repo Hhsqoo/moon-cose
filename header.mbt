@@ -83,6 +83,7 @@ pub fn Header::with_alg(alg : CoseAlg) -> Header {
 pub fn Header::check_crit(self : Header) -> Unit raise CoseError {
   for i = 0; i < self.crit.length(); i = i + 1 {
     let label = self.crit[i]
+    reject_countersignature_label(label)
     if !label_is_known(label) {
       raise BadStructure("critical header is not understood")
     }
@@ -164,6 +165,7 @@ pub fn Header::from_cbor(value : @cbor.CborValue) -> Header raise CoseError {
         if seen_label(seen, label) {
           raise BadStructure("duplicate header label")
         }
+        reject_countersignature_label(label)
         seen.push(label)
         let item = pairs[i].1
         match label {
@@ -418,11 +420,76 @@ fn occupied_labels(header : Header) -> Array[Label] {
 }
 
 ///|
+fn label_listed(labels : Array[Label], label : Label) -> Bool {
+  for i = 0; i < labels.length(); i = i + 1 {
+    if labels[i] == label {
+      return true
+    }
+  }
+  false
+}
+
+///|
+/// RFC 8152 labels 7 and 9, and RFC 9338 labels 11 and 12.
+/// The countersignature is not verified. Ignoring the label would accept
+/// a message the sender expected to be checked again, so it is rejected.
+fn reject_countersignature_label(label : Label) -> Unit raise CoseError {
+  match label {
+    Label::Int(7) | Label::Int(9) | Label::Int(11) | Label::Int(12) =>
+      raise UnsupportedAlg("countersignature is not implemented")
+    _ => ()
+  }
+}
+
+///|
+fn reject_countersignature_header(header : Header) -> Unit raise CoseError {
+  let labels = occupied_labels(header)
+  for i = 0; i < labels.length(); i = i + 1 {
+    reject_countersignature_label(labels[i])
+  }
+  for i = 0; i < header.crit.length(); i = i + 1 {
+    reject_countersignature_label(header.crit[i])
+  }
+}
+
+///|
+fn layer_has_iv(prot : Header, unprot : Header) -> Bool {
+  match (prot.iv, unprot.iv) {
+    (None, None) => false
+    _ => true
+  }
+}
+
+///|
+fn layer_has_partial_iv(prot : Header, unprot : Header) -> Bool {
+  match (prot.partial_iv, unprot.partial_iv) {
+    (None, None) => false
+    _ => true
+  }
+}
+
+///|
 /// RFC 9052 section 3: a label may appear in only one of the two buckets.
+/// `crit` must sit in the protected bucket, and every label it names must
+/// be in that same bucket. IV and partial IV cannot both be present.
 fn reject_shared_header_labels(
   prot : Header,
   unprot : Header,
 ) -> Unit raise CoseError {
+  reject_countersignature_header(prot)
+  reject_countersignature_header(unprot)
+  if unprot.crit.length() != 0 {
+    raise BadStructure("crit header must be protected")
+  }
+  let protected_labels = occupied_labels(prot)
+  for i = 0; i < prot.crit.length(); i = i + 1 {
+    if !label_listed(protected_labels, prot.crit[i]) {
+      raise BadStructure("critical header is not in the protected bucket")
+    }
+  }
+  if layer_has_iv(prot, unprot) && layer_has_partial_iv(prot, unprot) {
+    raise BadStructure("IV and partial IV must not both be present")
+  }
   let left = occupied_labels(prot)
   let right = occupied_labels(unprot)
   for i = 0; i < left.length(); i = i + 1 {

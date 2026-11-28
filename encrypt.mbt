@@ -54,6 +54,8 @@ pub fn Encrypt::encode(self : Encrypt) -> Bytes {
 /// recipients. Each layer wraps the key of the layer above it: the top
 /// layer wraps `cek`, and a nested layer wraps its parent's KEK.
 /// `direct` recipients must hold that next-layer key and cannot nest.
+/// A partial IV is XORed onto the Base IV of a direct recipient whose
+/// key bytes are `cek`.
 pub fn Encrypt::encrypt(
   protected_header : Header,
   unprotected : Header,
@@ -69,7 +71,8 @@ pub fn Encrypt::encrypt(
   reject_shared_header_labels(protected_header, unprotected)
   let prot = Protected::from_header(protected_header)
   let alg = resolve_alg(prot.header, unprotected)
-  let iv = resolve_iv(alg, prot.header, unprotected, None)
+  let base = base_iv_for_direct_cek(recipients, cek)
+  let iv = resolve_iv(alg, prot.header, unprotected, base)
   let built = seal_recipients(recipients, cek, alg)
   let aad = enc_structure("Encrypt", prot.raw, external_aad)
   {

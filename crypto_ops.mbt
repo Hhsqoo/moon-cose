@@ -358,6 +358,10 @@ fn resolve_iv(
   unprot : Header,
   base_iv : Bytes?,
 ) -> Bytes raise CoseError {
+  // RFC 9052 §3.1: the two IV headers are mutually exclusive in one layer.
+  if layer_has_iv(prot, unprot) && layer_has_partial_iv(prot, unprot) {
+    raise BadStructure("IV and partial IV must not both be present")
+  }
   let size = iv_size(alg)
   match (prot.iv, unprot.iv) {
     (Some(left), Some(right)) => {
