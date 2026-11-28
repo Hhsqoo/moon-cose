@@ -26,6 +26,7 @@ fn layer(
     key: secret,
     recipients: nested,
     agreement: None,
+    seed: None,
   }
 }
 
@@ -64,6 +65,7 @@ fn main {
             key: branch,
             recipients: [],
             agreement: None,
+            seed: None,
           },
         ]),
       ],

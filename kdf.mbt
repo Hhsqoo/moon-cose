@@ -169,6 +169,7 @@ fn derive_key_ops(key : CoseKey, private : Bool) -> Unit raise CoseError {
     CoseKey::Okp(okp) => okp.key_ops
     CoseKey::Ec2(ec2) => ec2.key_ops
     CoseKey::Sym(sym) => sym.key_ops
+    CoseKey::Rsa(rsa) => rsa.key_ops
   }
   if ops.length() == 0 {
     return

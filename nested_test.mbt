@@ -34,6 +34,7 @@ fn kw_in(
     key,
     recipients: nested,
     agreement: None,
+    seed: None,
   }
 }
 
@@ -45,6 +46,7 @@ fn direct_in(key : @cose.CoseKey) -> @cose.RecipientInput {
     key,
     recipients: [],
     agreement: None,
+    seed: None,
   }
 }
 
@@ -286,6 +288,7 @@ test "nested recipient limits and illegal combinations are rejected" {
             key: symk("00112233445566778899aabbccddeeff", "", @cose.Direct),
             recipients: [direct_in(leaf_k3())],
             agreement: None,
+            seed: None,
           },
         ],
       ),

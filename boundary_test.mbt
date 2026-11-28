@@ -37,6 +37,7 @@ fn boundary_message() -> @cose.Encrypt raise @cose.CoseError {
         key: boundary_secret(),
         recipients: [],
         agreement: None,
+        seed: None,
       },
     ],
   )
@@ -71,6 +72,7 @@ test "critical salt is understood and a duplicate salt is rejected" {
         key: boundary_secret(),
         recipients: [],
         agreement: None,
+        seed: None,
       },
     ],
   ) catch {
@@ -95,6 +97,7 @@ test "critical salt is understood and a duplicate salt is rejected" {
             key: boundary_secret(),
             recipients: [],
             agreement: None,
+            seed: None,
           },
         ],
       ),
@@ -174,6 +177,7 @@ test "ECDH-SS can be opened from a static key id" {
         ),
         recipients: [],
         agreement: Some(alice),
+        seed: None,
       },
     ],
   ) catch {

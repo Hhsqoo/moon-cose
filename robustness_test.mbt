@@ -152,6 +152,7 @@ fn sample_encrypt() -> @cose.Encrypt raise @cose.CoseError {
         key,
         recipients: [],
         agreement: None,
+        seed: None,
       },
     ],
   )

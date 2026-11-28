@@ -35,6 +35,7 @@ fn main {
         key: ikm,
         recipients: [],
         agreement: None,
+        seed: None,
       },
     ],
   ) catch {
@@ -83,6 +84,7 @@ fn main {
         key: bob_pub,
         recipients: [],
         agreement: Some(alice),
+        seed: None,
       },
     ],
   ) catch {

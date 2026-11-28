@@ -35,6 +35,9 @@ pub(all) enum CoseAlg {
   EcdhSsA128Kw
   EcdhSsA192Kw
   EcdhSsA256Kw
+  RsaesOaepSha1
+  RsaesOaepSha256
+  RsaesOaepSha512
   AesCcm16_64_128
   AesCcm16_64_256
   AesCcm64_64_128
@@ -109,6 +112,13 @@ pub fn CoseAlg::normalize(self : CoseAlg) -> CoseAlg {
     CoseAlg::Int(-32) | CoseAlg::Text("ECDH-SS+A128KW") => CoseAlg::EcdhSsA128Kw
     CoseAlg::Int(-33) | CoseAlg::Text("ECDH-SS+A192KW") => CoseAlg::EcdhSsA192Kw
     CoseAlg::Int(-34) | CoseAlg::Text("ECDH-SS+A256KW") => CoseAlg::EcdhSsA256Kw
+    CoseAlg::Int(-40)
+    | CoseAlg::Text("RSAES-OAEP")
+    | CoseAlg::Text("RSAES-OAEP-SHA-1") => CoseAlg::RsaesOaepSha1
+    CoseAlg::Int(-41) | CoseAlg::Text("RSAES-OAEP-SHA-256") =>
+      CoseAlg::RsaesOaepSha256
+    CoseAlg::Int(-42) | CoseAlg::Text("RSAES-OAEP-SHA-512") =>
+      CoseAlg::RsaesOaepSha512
     CoseAlg::Int(10)
     | CoseAlg::Text("AES-CCM-16-64-128")
     | CoseAlg::Text("AES-CCM-16-128/64") => CoseAlg::AesCcm16_64_128
@@ -173,6 +183,9 @@ pub fn CoseAlg::to_cbor(self : CoseAlg) -> @cbor.CborValue {
     CoseAlg::EcdhSsA128Kw => @cbor.Integer(-32L)
     CoseAlg::EcdhSsA192Kw => @cbor.Integer(-33L)
     CoseAlg::EcdhSsA256Kw => @cbor.Integer(-34L)
+    CoseAlg::RsaesOaepSha1 => @cbor.Integer(-40L)
+    CoseAlg::RsaesOaepSha256 => @cbor.Integer(-41L)
+    CoseAlg::RsaesOaepSha512 => @cbor.Integer(-42L)
     CoseAlg::AesCcm16_64_128 => @cbor.Integer(10L)
     CoseAlg::AesCcm16_64_256 => @cbor.Integer(11L)
     CoseAlg::AesCcm64_64_128 => @cbor.Integer(12L)
@@ -238,6 +251,9 @@ pub fn CoseAlg::name(self : CoseAlg) -> String {
     CoseAlg::EcdhSsA128Kw => "ECDH-SS+A128KW"
     CoseAlg::EcdhSsA192Kw => "ECDH-SS+A192KW"
     CoseAlg::EcdhSsA256Kw => "ECDH-SS+A256KW"
+    CoseAlg::RsaesOaepSha1 => "RSAES-OAEP"
+    CoseAlg::RsaesOaepSha256 => "RSAES-OAEP-SHA-256"
+    CoseAlg::RsaesOaepSha512 => "RSAES-OAEP-SHA-512"
     CoseAlg::AesCcm16_64_128 => "AES-CCM-16-128/64"
     CoseAlg::AesCcm16_64_256 => "AES-CCM-16-256/64"
     CoseAlg::AesCcm64_64_128 => "AES-CCM-64-128/64"

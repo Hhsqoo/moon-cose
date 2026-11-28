@@ -26,6 +26,7 @@ fn recipient(key : @cose.CoseKey) -> @cose.RecipientInput {
     key,
     recipients: [],
     agreement: None,
+    seed: None,
   }
 }
 

@@ -34,6 +34,8 @@ pub(all) struct RecipientInput {
   recipients : Array[RecipientInput]
   /// Sender private key. Ephemeral for ECDH-ES, static for ECDH-SS.
   agreement : CoseKey?
+  /// OAEP seed. Required when sealing RSAES-OAEP.
+  seed : Bytes?
 }
 
 ///|
@@ -76,6 +78,95 @@ fn is_direct_alg(alg : CoseAlg) -> Bool {
   match alg.normalize() {
     CoseAlg::Direct => true
     other => is_hkdf_direct(other) || is_ecdh_direct(other)
+  }
+}
+
+///|
+fn is_rsa_oaep(alg : CoseAlg) -> Bool {
+  match alg.normalize() {
+    CoseAlg::RsaesOaepSha1
+    | CoseAlg::RsaesOaepSha256
+    | CoseAlg::RsaesOaepSha512 => true
+    _ => false
+  }
+}
+
+///|
+fn rsa_hash(alg : CoseAlg) -> @lib.RsaHash raise CoseError {
+  match alg.normalize() {
+    CoseAlg::RsaesOaepSha1 => @lib.rsa_hash_sha1
+    CoseAlg::RsaesOaepSha256 => @lib.rsa_hash_sha256
+    CoseAlg::RsaesOaepSha512 => @lib.rsa_hash_sha512
+    other => raise UnsupportedAlg(other.name())
+  }
+}
+
+///|
+fn rsa_key_ops(key : CoseKey, seal : Bool) -> Unit raise CoseError {
+  let ops = match key {
+    CoseKey::Rsa(rsa) => rsa.key_ops
+    _ => raise AlgMismatch("RSAES-OAEP requires an RSA key")
+  }
+  if ops.length() == 0 {
+    return
+  }
+  let primary : Int32 = if seal { 5 } else { 6 }
+  let alternate : Int32 = if seal { 3 } else { 4 }
+  for i = 0; i < ops.length(); i = i + 1 {
+    if ops[i] == primary || ops[i] == alternate {
+      return
+    }
+  }
+  raise BadStructure("key_ops does not allow RSAES-OAEP")
+}
+
+///|
+fn rsa_oaep_seal(
+  key : CoseKey,
+  cek : Bytes,
+  seed : Bytes,
+  alg : CoseAlg,
+) -> Bytes raise CoseError {
+  match key {
+    CoseKey::Rsa(rsa) => {
+      let hash = rsa_hash(alg)
+      match @lib.rsa_oaep_encrypt_with_or(cek, rsa.n, rsa.e, seed, b"", hash) {
+        Ok(ct) => ct
+        Err(msg) => raise BadStructure(msg)
+      }
+    }
+    _ => raise AlgMismatch("RSAES-OAEP requires an RSA key")
+  }
+}
+
+///|
+fn rsa_oaep_open(
+  key : CoseKey,
+  ciphertext : Bytes?,
+  alg : CoseAlg,
+) -> Bytes raise CoseError {
+  let wrapped = match ciphertext {
+    Some(value) =>
+      if value.length() == 0 {
+        raise BadStructure("RSAES-OAEP recipient is missing ciphertext")
+      } else {
+        value
+      }
+    None => raise BadStructure("RSAES-OAEP recipient is missing ciphertext")
+  }
+  match key {
+    CoseKey::Rsa(rsa) =>
+      match rsa.d {
+        Some(d) => {
+          let hash = rsa_hash(alg)
+          match @lib.rsa_oaep_decrypt_with_or(wrapped, rsa.n, d, b"", hash) {
+            Ok(cek) => cek
+            Err(_) => raise DecryptionFailed
+          }
+        }
+        None => raise BadStructure("RSA private key is missing d")
+      }
+    _ => raise AlgMismatch("RSAES-OAEP requires an RSA key")
   }
 }
 
@@ -216,7 +307,7 @@ fn seal_recipient(
   let protected_header = Protected::from_header(input.prot)
   reject_shared_header_labels(protected_header.header, input.unprotected)
   if input.recipients.length() > 0 {
-    if is_direct_alg(alg) || is_ecdh_wrap(alg) {
+    if is_direct_alg(alg) || is_ecdh_wrap(alg) || is_rsa_oaep(alg) {
       raise BadStructure(
         "this recipient algorithm cannot have nested recipients",
       )
@@ -259,6 +350,18 @@ fn seal_recipient(
       protected_header,
       unprotected: input.unprotected,
       ciphertext: Some(kw_wrap(alg, symmetric_key(input.key), parent_key)),
+      recipients: [],
+    }
+  } else if is_rsa_oaep(alg) {
+    rsa_key_ops(input.key, true)
+    let seed = match input.seed {
+      Some(value) => value
+      None => raise BadStructure("RSAES-OAEP seed is missing")
+    }
+    {
+      protected_header,
+      unprotected: input.unprotected,
+      ciphertext: Some(rsa_oaep_seal(input.key, parent_key, seed, alg)),
       recipients: [],
     }
   } else if is_hkdf_direct(alg) || is_ecdh_direct(alg) || is_ecdh_wrap(alg) {
@@ -640,6 +743,31 @@ fn collect_recipient(
         check_key_alg(keys[i].algorithm(), alg)
         kw_key_ops(keys[i], false)
         found.push(unwrap_kw(alg, symmetric_key(keys[i]), recipient.ciphertext))
+        opened = true
+      } catch {
+        err => failed = err
+      }
+    }
+    if !saw {
+      raise BadStructure("no recipient matched the key")
+    }
+    if !opened {
+      raise failed
+    }
+  } else if is_rsa_oaep(alg) {
+    let mut saw = false
+    let mut opened = false
+    let mut failed : CoseError = DecryptionFailed
+    for i = 0; i < keys.length(); i = i + 1 {
+      if !kid_matches(keys[i], recipient) {
+        continue
+      }
+      saw = true
+      matched[0] = 1
+      try {
+        check_key_alg(keys[i].algorithm(), alg)
+        rsa_key_ops(keys[i], false)
+        found.push(rsa_oaep_open(keys[i], recipient.ciphertext, alg))
         opened = true
       } catch {
         err => failed = err

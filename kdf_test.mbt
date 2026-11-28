@@ -34,6 +34,7 @@ fn hkdf_input(
     key,
     recipients: [],
     agreement: None,
+    seed: None,
   }
 }
 
@@ -240,6 +241,7 @@ test "ECDH-ES and ECDH-SS with X25519 and X448" {
     key: x_key(bob_s, bob_p, false),
     recipients: [],
     agreement: Some(alice),
+    seed: None,
   }) catch {
     err => abort("\{err}")
   }
@@ -266,6 +268,7 @@ test "ECDH-ES and ECDH-SS with X25519 and X448" {
     key: x_key(bob_s, bob_p, false),
     recipients: [],
     agreement: Some(alice),
+    seed: None,
   }) catch {
     err => abort("\{err}")
   }
@@ -287,6 +290,7 @@ test "ECDH-ES and ECDH-SS with X25519 and X448" {
       key: x_key(bob_s, bob_p, false),
       recipients: [],
       agreement: Some(alice),
+      seed: None,
     },
   ) catch {
     err => abort("\{err}")
@@ -318,6 +322,7 @@ test "ECDH-ES and ECDH-SS with X25519 and X448" {
     key: receiver,
     recipients: [],
     agreement: Some(sender),
+    seed: None,
   }) catch {
     err => abort("\{err}")
   }
@@ -376,6 +381,7 @@ test "HKDF and ECDH reject missing context, bad curves, and mixed modes" {
             ),
           ),
         ),
+        seed: None,
       }),
     )
   })
@@ -399,6 +405,7 @@ test "HKDF and ECDH reject missing context, bad curves, and mixed modes" {
     key: x_key(bob_s, bob_p, false),
     recipients: [],
     agreement: Some(alice),
+    seed: None,
   }) catch {
     err => abort("\{err}")
   }
@@ -466,6 +473,7 @@ test "HKDF and ECDH reject missing context, bad curves, and mixed modes" {
           hkdf_input(ikm32(), hkdf_header(@cose.DirectHkdfSha256, kdf_salt)),
         ],
         agreement: None,
+        seed: None,
       }),
     )
   })
@@ -487,6 +495,7 @@ test "HKDF and ECDH reject missing context, bad curves, and mixed modes" {
             ),
             recipients: [],
             agreement: None,
+            seed: None,
           },
         ],
       ),
@@ -504,6 +513,7 @@ test "HKDF and ECDH reject missing context, bad curves, and mixed modes" {
         hkdf_input(ikm32(), hkdf_header(@cose.DirectHkdfSha256, kdf_salt)),
       ],
       agreement: None,
+      seed: None,
     },
   ) catch {
     err => abort("\{err}")

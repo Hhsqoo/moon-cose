@@ -60,11 +60,38 @@ pub extend SymKey with Eq::{equal}
 pub extend SymKey with Eq::{not_equal}
 
 ///|
-/// A COSE_Key: an octet key pair, an EC2 point, or a symmetric key.
+/// RSA key (RFC 8230). `n` and `e` are unsigned big-endian. `d` and the
+/// CRT fields may be absent on a public key.
+pub(all) struct RsaKey {
+  n : Bytes
+  e : Bytes
+  d : Bytes?
+  p : Bytes?
+  q : Bytes?
+  dp : Bytes?
+  dq : Bytes?
+  qinv : Bytes?
+  kid : Bytes?
+  alg : CoseAlg?
+  key_ops : Array[Int32]
+  base_iv : Bytes?
+} derive(Eq)
+
+///|
+pub extend RsaKey with Eq::{equal}
+
+///|
+#deprecated("Use `!=` instead", skip_current_package=true)
+#doc(hidden)
+pub extend RsaKey with Eq::{not_equal}
+
+///|
+/// A COSE_Key: an octet key pair, an EC2 point, a symmetric key, or RSA.
 pub(all) enum CoseKey {
   Okp(OkpKey)
   Ec2(Ec2Key)
   Sym(SymKey)
+  Rsa(RsaKey)
 } derive(Eq)
 
 ///|
@@ -82,6 +109,7 @@ pub fn CoseKey::kid(self : CoseKey) -> Bytes? {
     CoseKey::Okp(key) => key.kid
     CoseKey::Ec2(key) => key.kid
     CoseKey::Sym(key) => key.kid
+    CoseKey::Rsa(key) => key.kid
   }
 }
 
@@ -92,6 +120,7 @@ pub fn CoseKey::base_iv(self : CoseKey) -> Bytes? {
     CoseKey::Okp(key) => key.base_iv
     CoseKey::Ec2(key) => key.base_iv
     CoseKey::Sym(key) => key.base_iv
+    CoseKey::Rsa(key) => key.base_iv
   }
 }
 
@@ -102,6 +131,7 @@ pub fn CoseKey::algorithm(self : CoseKey) -> CoseAlg? {
     CoseKey::Okp(key) => key.alg
     CoseKey::Ec2(key) => key.alg
     CoseKey::Sym(key) => key.alg
+    CoseKey::Rsa(key) => key.alg
   }
 }
 
@@ -136,6 +166,25 @@ pub fn Ec2Key::p256(x : Bytes, y : Bytes?, d : Bytes?) -> Ec2Key {
 }
 
 ///|
+/// An RSA public or private key. `d` may be absent for encryption-only keys.
+pub fn RsaKey::new(n : Bytes, e : Bytes, d : Bytes?) -> RsaKey {
+  {
+    n,
+    e,
+    d,
+    p: None,
+    q: None,
+    dp: None,
+    dq: None,
+    qinv: None,
+    kid: None,
+    alg: None,
+    key_ops: [],
+    base_iv: None,
+  }
+}
+
+///|
 /// A symmetric key with no kid, alg, or Base IV.
 pub fn SymKey::new(k : Bytes) -> SymKey {
   { k, kid: None, alg: None, key_ops: [], base_iv: None, }
@@ -153,6 +202,10 @@ priv struct KeyParts {
   y : Bytes?
   d : Bytes?
   k : Bytes?
+  q : Bytes?
+  dp : Bytes?
+  dq : Bytes?
+  qinv : Bytes?
 }
 
 ///|
@@ -209,6 +262,10 @@ fn read_key_parts(
   let mut y = None
   let mut d = None
   let mut k = None
+  let mut q = None
+  let mut dp = None
+  let mut dq = None
+  let mut qinv = None
   let seen : Array[Label] = []
   for i = 0; i < pairs.length(); i = i + 1 {
     let label = Label::from_cbor(pairs[i].0)
@@ -231,10 +288,14 @@ fn read_key_parts(
       Label::Int(-2) => x = Some(expect_bytes(item, "x"))
       Label::Int(-3) => y = Some(expect_bytes(item, "y"))
       Label::Int(-4) => d = Some(expect_bytes(item, "d"))
+      Label::Int(-5) => q = Some(expect_bytes(item, "q"))
+      Label::Int(-6) => dp = Some(expect_bytes(item, "dP"))
+      Label::Int(-7) => dq = Some(expect_bytes(item, "dQ"))
+      Label::Int(-8) => qinv = Some(expect_bytes(item, "qInv"))
       _ => raise BadStructure("unsupported COSE_Key label")
     }
   }
-  { kty, kid, alg, key_ops, base_iv, crv, x, y, d, k, }
+  { kty, kid, alg, key_ops, base_iv, crv, x, y, d, k, q, dp, dq, qinv, }
 }
 
 ///|
@@ -274,6 +335,30 @@ fn parts_to_key(parts : KeyParts) -> CoseKey raise CoseError {
         x,
         y: parts.y,
         d: parts.d,
+        kid: parts.kid,
+        alg: parts.alg,
+        key_ops: parts.key_ops,
+        base_iv: parts.base_iv,
+      })
+    }
+    Some(3) => {
+      let n = match parts.k {
+        Some(b) => b
+        None => raise BadStructure("RSA key is missing n")
+      }
+      let e = match parts.x {
+        Some(b) => b
+        None => raise BadStructure("RSA key is missing e")
+      }
+      CoseKey::Rsa({
+        n,
+        e,
+        d: parts.y,
+        p: parts.d,
+        q: parts.q,
+        dp: parts.dp,
+        dq: parts.dq,
+        qinv: parts.qinv,
         kid: parts.kid,
         alg: parts.alg,
         key_ops: parts.key_ops,
@@ -358,6 +443,35 @@ pub fn CoseKey::to_cbor(self : CoseKey) -> @cbor.CborValue {
     CoseKey::Sym(key) => {
       push_common(pairs, 4, key.kid, key.alg, key.key_ops, key.base_iv)
       pairs.push((@cbor.Integer(-1L), @cbor.Bytes(key.k)))
+    }
+    CoseKey::Rsa(key) => {
+      push_common(pairs, 3, key.kid, key.alg, key.key_ops, key.base_iv)
+      pairs.push((@cbor.Integer(-1L), @cbor.Bytes(key.n)))
+      pairs.push((@cbor.Integer(-2L), @cbor.Bytes(key.e)))
+      match key.d {
+        Some(d) => pairs.push((@cbor.Integer(-3L), @cbor.Bytes(d)))
+        None => ()
+      }
+      match key.p {
+        Some(p) => pairs.push((@cbor.Integer(-4L), @cbor.Bytes(p)))
+        None => ()
+      }
+      match key.q {
+        Some(q) => pairs.push((@cbor.Integer(-5L), @cbor.Bytes(q)))
+        None => ()
+      }
+      match key.dp {
+        Some(dp) => pairs.push((@cbor.Integer(-6L), @cbor.Bytes(dp)))
+        None => ()
+      }
+      match key.dq {
+        Some(dq) => pairs.push((@cbor.Integer(-7L), @cbor.Bytes(dq)))
+        None => ()
+      }
+      match key.qinv {
+        Some(qinv) => pairs.push((@cbor.Integer(-8L), @cbor.Bytes(qinv)))
+        None => ()
+      }
     }
   }
   @cbor.Map(pairs)
