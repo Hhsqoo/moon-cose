@@ -7,14 +7,14 @@ fn hx(text : String) -> Bytes {
 
 ///|
 fn sample(batch : Int32, work : () -> Unit raise) -> Double {
-  let start = @bench.monotonic_clock_start()
+  let start = @timing.monotonic_clock_start()
   for i = 0; i < batch; i = i + 1 {
     ignore(i)
     work() catch {
       err => abort("\{err}")
     }
   }
-  @bench.monotonic_clock_end(start)
+  @timing.monotonic_clock_end(start)
 }
 
 ///|

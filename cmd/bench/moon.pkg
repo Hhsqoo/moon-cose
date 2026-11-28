@@ -1,6 +1,6 @@
 import {
   "Hhsqoo/cose",
-  "moonbitlang/core/bench",
+  "moonbitlang/core/bench" @timing,
   "moonbitlang/core/encoding/hex",
   "moonbitlang/core/encoding/utf8",
 }
