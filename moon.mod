@@ -1,6 +1,6 @@
 name = "Hhsqoo/cose"
 
-version = "0.2.0"
+version = "0.2.1"
 
 readme = "README.md"
 
