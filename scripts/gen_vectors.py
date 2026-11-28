@@ -40,8 +40,9 @@ DIRS = [
 ]
 
 CONTENT_ALGS = {
-    -7, -8, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 24, 30, 31, 32, 33,
+    -7, -8, 1, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 14, 15, 24, 25, 26, 30, 31, 32, 33,
     "ES256", "EdDSA", "HS256", "HS256/64", "HS384", "HS512",
+    "AES-MAC-128/64", "AES-MAC-256/64", "AES-MAC-128/128", "AES-MAC-256/128",
     "A128GCM", "A192GCM", "A256GCM", "ChaCha-Poly1305", "ChaCha20/Poly1305",
     "AES-CCM-16-128/64", "AES-CCM-16-256/64", "AES-CCM-64-128/64", "AES-CCM-64-256/64",
     "AES-CCM-16-128/128", "AES-CCM-16-256/128", "AES-CCM-64-128/128", "AES-CCM-64-256/128",
@@ -309,7 +310,28 @@ def iv_bytes(data, obj, unprot):
     return None
 
 
+def aes_cbc_mac(key, message):
+    """CBC-MAC, zero IV, zero-pad only a partial final block (RFC 9053 §3.2)."""
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    if not message:
+        return bytes(16)
+    if len(message) % 16:
+        message = message + bytes(16 - (len(message) % 16))
+    encryptor = Cipher(algorithms.AES(key), modes.CBC(bytes(16))).encryptor()
+    ct = encryptor.update(message) + encryptor.finalize()
+    return ct[-16:]
+
+
 def mac_digest(alg, key, tbs):
+    if alg in (14, "AES-MAC-128/64"):
+        return aes_cbc_mac(key, tbs)[:8]
+    if alg in (15, "AES-MAC-256/64"):
+        return aes_cbc_mac(key, tbs)[:8]
+    if alg in (25, "AES-MAC-128/128"):
+        return aes_cbc_mac(key, tbs)
+    if alg in (26, "AES-MAC-256/128"):
+        return aes_cbc_mac(key, tbs)
     if alg in (4, "HS256/64"):
         return hmac.new(key, tbs, hashlib.sha256).digest()[:8]
     if alg in (5, "HS256"):

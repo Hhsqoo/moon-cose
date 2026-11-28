@@ -208,6 +208,66 @@ fn verify_with(
 }
 
 ///|
+
+///|
+/// One AES block encryption. mooncry's CBC helper always PKCS#7-pads and
+/// prefixes the IV, so the first ciphertext block is AES(block XOR prev).
+fn aes_block(key : Bytes, block : Bytes, prev : Bytes) -> Bytes raise CoseError {
+  if block.length() != 16 || prev.length() != 16 {
+    raise BadStructure("AES block must be 16 bytes")
+  }
+  let packed = @lib.aes_encrypt_cbc(block, key, prev)
+  bytes_slice(packed, 16, 32)
+}
+
+///|
+/// AES-CBC-MAC (RFC 9053 §3.2, CBC-MAC from the Handbook of Applied
+/// Cryptography). The IV is all zeros. A partial final block is zero-padded.
+/// A message that is already a multiple of the block size is not padded.
+fn aes_cbc_mac(
+  key : Bytes,
+  message : Bytes,
+  tag_len : Int32,
+) -> Bytes raise CoseError {
+  if key.length() != 16 && key.length() != 32 {
+    raise BadStructure("AES-CBC-MAC key must be 16 or 32 bytes")
+  }
+  let mut state = Bytes::make(16, b'\x00')
+  if message.length() > 0 {
+    let blocks = (message.length() + 15) / 16
+    for i = 0; i < blocks; i = i + 1 {
+      let block = Array::make(16, b'\x00')
+      let start = i * 16
+      for j = 0; j < 16; j = j + 1 {
+        let at = start + j
+        if at < message.length() {
+          block[j] = message[at]
+        }
+      }
+      state = aes_block(key, Bytes::from_array(block), state)
+    }
+  }
+  bytes_slice(state, 0, tag_len)
+}
+
+///|
+fn aes_mac_key_ops(key : CoseKey) -> Unit raise CoseError {
+  let ops = match key {
+    CoseKey::Sym(sym) => sym.key_ops
+    _ => []
+  }
+  if ops.length() == 0 {
+    return
+  }
+  for i = 0; i < ops.length(); i = i + 1 {
+    if ops[i] == 9 || ops[i] == 10 {
+      return
+    }
+  }
+  raise BadStructure("key_ops does not allow AES-CBC-MAC")
+}
+
+///|
 fn mac_with(alg : CoseAlg, key : CoseKey, tbs : Bytes) -> Bytes raise CoseError {
   let raw = symmetric_key(key)
   match alg.normalize() {
@@ -215,6 +275,26 @@ fn mac_with(alg : CoseAlg, key : CoseKey, tbs : Bytes) -> Bytes raise CoseError 
     CoseAlg::HMAC_256_64 => bytes_slice(@lib.hmac_sha256(raw, tbs), 0, 8)
     CoseAlg::HMAC_384_384 => @lib.hmac_sha384(raw, tbs)
     CoseAlg::HMAC_512_512 => @lib.hmac_sha512(raw, tbs)
+    CoseAlg::AesMac128_64 => {
+      aes_mac_key_ops(key)
+      require_len(raw, 16, "AES-MAC 128/64 key")
+      aes_cbc_mac(raw, tbs, 8)
+    }
+    CoseAlg::AesMac256_64 => {
+      aes_mac_key_ops(key)
+      require_len(raw, 32, "AES-MAC 256/64 key")
+      aes_cbc_mac(raw, tbs, 8)
+    }
+    CoseAlg::AesMac128_128 => {
+      aes_mac_key_ops(key)
+      require_len(raw, 16, "AES-MAC 128/128 key")
+      aes_cbc_mac(raw, tbs, 16)
+    }
+    CoseAlg::AesMac256_128 => {
+      aes_mac_key_ops(key)
+      require_len(raw, 32, "AES-MAC 256/128 key")
+      aes_cbc_mac(raw, tbs, 16)
+    }
     other => raise UnsupportedAlg(other.name())
   }
 }

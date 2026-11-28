@@ -9,6 +9,10 @@ pub(all) enum CoseAlg {
   HMAC_256_256
   HMAC_384_384
   HMAC_512_512
+  AesMac128_64
+  AesMac256_64
+  AesMac128_128
+  AesMac256_128
   A128GCM
   A192GCM
   A256GCM
@@ -47,6 +51,18 @@ pub fn CoseAlg::normalize(self : CoseAlg) -> CoseAlg {
     CoseAlg::Int(5) | CoseAlg::Text("HS256") => CoseAlg::HMAC_256_256
     CoseAlg::Int(6) | CoseAlg::Text("HS384") => CoseAlg::HMAC_384_384
     CoseAlg::Int(7) | CoseAlg::Text("HS512") => CoseAlg::HMAC_512_512
+    CoseAlg::Int(14)
+    | CoseAlg::Text("AES-MAC-128/64")
+    | CoseAlg::Text("AES-CBC-MAC-128/64") => CoseAlg::AesMac128_64
+    CoseAlg::Int(15)
+    | CoseAlg::Text("AES-MAC-256/64")
+    | CoseAlg::Text("AES-CBC-MAC-256/64") => CoseAlg::AesMac256_64
+    CoseAlg::Int(25)
+    | CoseAlg::Text("AES-MAC-128/128")
+    | CoseAlg::Text("AES-CBC-MAC-128/128") => CoseAlg::AesMac128_128
+    CoseAlg::Int(26)
+    | CoseAlg::Text("AES-MAC-256/128")
+    | CoseAlg::Text("AES-CBC-MAC-256/128") => CoseAlg::AesMac256_128
     CoseAlg::Int(1) | CoseAlg::Text("A128GCM") => CoseAlg::A128GCM
     CoseAlg::Int(2) | CoseAlg::Text("A192GCM") => CoseAlg::A192GCM
     CoseAlg::Int(3) | CoseAlg::Text("A256GCM") => CoseAlg::A256GCM
@@ -95,6 +111,10 @@ pub fn CoseAlg::to_cbor(self : CoseAlg) -> @cbor.CborValue {
     CoseAlg::HMAC_256_256 => @cbor.Integer(5L)
     CoseAlg::HMAC_384_384 => @cbor.Integer(6L)
     CoseAlg::HMAC_512_512 => @cbor.Integer(7L)
+    CoseAlg::AesMac128_64 => @cbor.Integer(14L)
+    CoseAlg::AesMac256_64 => @cbor.Integer(15L)
+    CoseAlg::AesMac128_128 => @cbor.Integer(25L)
+    CoseAlg::AesMac256_128 => @cbor.Integer(26L)
     CoseAlg::A128GCM => @cbor.Integer(1L)
     CoseAlg::A192GCM => @cbor.Integer(2L)
     CoseAlg::A256GCM => @cbor.Integer(3L)
@@ -142,6 +162,10 @@ pub fn CoseAlg::name(self : CoseAlg) -> String {
     CoseAlg::HMAC_256_256 => "HS256"
     CoseAlg::HMAC_384_384 => "HS384"
     CoseAlg::HMAC_512_512 => "HS512"
+    CoseAlg::AesMac128_64 => "AES-MAC-128/64"
+    CoseAlg::AesMac256_64 => "AES-MAC-256/64"
+    CoseAlg::AesMac128_128 => "AES-MAC-128/128"
+    CoseAlg::AesMac256_128 => "AES-MAC-256/128"
     CoseAlg::A128GCM => "A128GCM"
     CoseAlg::A192GCM => "A192GCM"
     CoseAlg::A256GCM => "A256GCM"
