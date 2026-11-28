@@ -140,9 +140,13 @@ test "cose-wg examples for supported structures" {
       }
     }
   }
+  // eddsa-02 and eddsa-sig-02 are Ed448. They were counted as unsupported
+  // before Ed448 verification existed. They verify under RFC 8032 pure
+  // Ed448 (empty context) and are now "ok". The other 121 expectations
+  // are unchanged.
   assert_eq(cases.length(), 123)
-  assert_eq(ok, 63)
+  assert_eq(ok, 65)
   assert_eq(err, 28)
-  assert_eq(unsupported, 26)
+  assert_eq(unsupported, 24)
   assert_eq(inconsistent, 6)
 }

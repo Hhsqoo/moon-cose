@@ -1,5 +1,6 @@
 ///|
-/// Octet key pair (RFC 9053). `crv` 6 is Ed25519. `d` is the 32-byte seed.
+/// Octet key pair (RFC 9053). `crv` 4 is X25519, 5 is X448, 6 is Ed25519,
+/// and 7 is Ed448. `d` is the seed or scalar and may be absent.
 pub(all) struct OkpKey {
   crv : Int32
   x : Bytes
@@ -108,6 +109,24 @@ pub fn CoseKey::algorithm(self : CoseKey) -> CoseAlg? {
 /// An Ed25519 key. `d` is the 32-byte seed and may be absent for verify-only keys.
 pub fn OkpKey::ed25519(x : Bytes, d : Bytes?) -> OkpKey {
   { crv: 6, x, d, kid: None, alg: None, key_ops: [], base_iv: None, }
+}
+
+///|
+/// An Ed448 key. `d` is the 57-byte seed and may be absent for verify-only keys.
+pub fn OkpKey::ed448(x : Bytes, d : Bytes?) -> OkpKey {
+  { crv: 7, x, d, kid: None, alg: None, key_ops: [], base_iv: None, }
+}
+
+///|
+/// An X25519 key. `d` is the 32-byte scalar and may be absent.
+pub fn OkpKey::x25519(x : Bytes, d : Bytes?) -> OkpKey {
+  { crv: 4, x, d, kid: None, alg: None, key_ops: [], base_iv: None, }
+}
+
+///|
+/// An X448 key. `d` is the 56-byte scalar and may be absent.
+pub fn OkpKey::x448(x : Bytes, d : Bytes?) -> OkpKey {
+  { crv: 5, x, d, kid: None, alg: None, key_ops: [], base_iv: None, }
 }
 
 ///|

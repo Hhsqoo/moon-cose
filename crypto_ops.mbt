@@ -46,6 +46,81 @@ fn ed25519_public(key : CoseKey) -> Bytes raise CoseError {
 }
 
 ///|
+/// Ed448 seed. RFC 9053 uses pure Ed448 with an empty context (RFC 8032).
+fn ed448_seed(key : CoseKey) -> Bytes raise CoseError {
+  match key {
+    CoseKey::Okp(okp) =>
+      if okp.crv != 7 {
+        raise AlgMismatch("Ed448 signing requires an Ed448 OKP key")
+      } else {
+        match okp.d {
+          Some(seed) => {
+            require_len(seed, 57, "Ed448 seed")
+            seed
+          }
+          None => raise BadStructure("Ed448 private key is missing d")
+        }
+      }
+    _ => raise AlgMismatch("Ed448 signing requires an OKP key")
+  }
+}
+
+///|
+fn ed448_public(key : CoseKey) -> Bytes raise CoseError {
+  match key {
+    CoseKey::Okp(okp) =>
+      if okp.crv != 7 {
+        raise AlgMismatch("Ed448 verification requires an Ed448 OKP key")
+      } else if okp.x.length() == 57 {
+        okp.x
+      } else {
+        match okp.d {
+          Some(seed) => {
+            require_len(seed, 57, "Ed448 seed")
+            @lib.ed448_public_key(seed)
+          }
+          None => raise BadStructure("Ed448 public key is missing x")
+        }
+      }
+    _ => raise AlgMismatch("Ed448 verification requires an OKP key")
+  }
+}
+
+///|
+fn eddsa_sign(key : CoseKey, tbs : Bytes) -> Bytes raise CoseError {
+  match key {
+    CoseKey::Okp(okp) =>
+      if okp.crv == 6 {
+        @lib.ed25519_sign(ed25519_seed(key), tbs)
+      } else if okp.crv == 7 {
+        @lib.ed448_sign(ed448_seed(key), tbs)
+      } else {
+        raise AlgMismatch("EdDSA requires an Ed25519 or Ed448 OKP key")
+      }
+    _ => raise AlgMismatch("EdDSA signing requires an OKP key")
+  }
+}
+
+///|
+fn eddsa_verify(
+  key : CoseKey,
+  tbs : Bytes,
+  signature : Bytes,
+) -> Bool raise CoseError {
+  match key {
+    CoseKey::Okp(okp) =>
+      if okp.crv == 6 {
+        @lib.ed25519_verify(ed25519_public(key), tbs, signature)
+      } else if okp.crv == 7 {
+        @lib.ed448_verify(ed448_public(key), tbs, signature)
+      } else {
+        raise AlgMismatch("EdDSA requires an Ed25519 or Ed448 OKP key")
+      }
+    _ => raise AlgMismatch("EdDSA verification requires an OKP key")
+  }
+}
+
+///|
 fn p256_private(key : CoseKey) -> Bytes raise CoseError {
   match key {
     CoseKey::Ec2(ec2) =>
@@ -109,7 +184,7 @@ fn sign_with(
   tbs : Bytes,
 ) -> Bytes raise CoseError {
   match alg.normalize() {
-    CoseAlg::EdDSA => @lib.ed25519_sign(ed25519_seed(key), tbs)
+    CoseAlg::EdDSA => eddsa_sign(key, tbs)
     CoseAlg::ES256 => @lib.ecdsa_p256_sign(p256_private(key), tbs)
     other => raise UnsupportedAlg(other.name())
   }
@@ -123,7 +198,7 @@ fn verify_with(
   signature : Bytes,
 ) -> Unit raise CoseError {
   let ok = match alg.normalize() {
-    CoseAlg::EdDSA => @lib.ed25519_verify(ed25519_public(key), tbs, signature)
+    CoseAlg::EdDSA => eddsa_verify(key, tbs, signature)
     CoseAlg::ES256 => @lib.ecdsa_p256_verify(p256_public(key), tbs, signature)
     other => raise UnsupportedAlg(other.name())
   }

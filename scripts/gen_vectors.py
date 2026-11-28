@@ -16,7 +16,7 @@ import shutil
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import ec, ed25519
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519, ed448
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -213,7 +213,7 @@ def supported(alg, key):
     kty, crv, _d, x, _y, k = key
     if alg not in CONTENT_ALGS:
         return False
-    if alg in (-8, "EdDSA") and crv != "Ed25519":
+    if alg in (-8, "EdDSA") and crv not in ("Ed25519", "Ed448"):
         return False
     if alg in (-7, "ES256") and crv != "P-256":
         return False
@@ -351,6 +351,10 @@ def verify_sig(kty, crv, x, y, sig, tbs):
     try:
         if kty == "OKP" and crv == "Ed25519":
             pub = ed25519.Ed25519PublicKey.from_public_bytes(bytes.fromhex(x))
+            pub.verify(sig, tbs)
+            return True
+        if kty == "OKP" and crv == "Ed448":
+            pub = ed448.Ed448PublicKey.from_public_bytes(bytes.fromhex(x))
             pub.verify(sig, tbs)
             return True
         if kty == "EC" and crv == "P-256" and len(sig) == 64:
